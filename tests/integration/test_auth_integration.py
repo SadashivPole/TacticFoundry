@@ -581,7 +581,7 @@ class TestRoleReconciliation:
             .all()
         )
         for rp in all_perms:
-            perm = db_session.query(Permission).filter(Permission.id == rp.permission_id).first()
+            perm = db_session.query(Permission).filter(Permission.id == rp.id).first()
             if perm.name not in seed_perms:
                 db_session.delete(rp)
         db_session.commit()
@@ -783,19 +783,29 @@ class TestRateLimitingConcurrency:
 
         ip = "10.0.0.70"
         username = "clear_user"
+        other_user = "other_user"
         clear_rate_limit(username)
+        clear_rate_limit(other_user)
 
-        # Record failures
+        # Record failures for this IP+account combo
         for _ in range(settings.login_rate_limit_attempts):
             record_failed_login(ip, username)
 
+        # IP+account should be blocked
         assert is_rate_limited(ip, username) is True
 
         # Clear account bucket (simulating successful login)
         clear_rate_limit(username)
 
-        # Account bucket should be cleared
+        # That specific account should no longer be blocked from this IP
         assert is_rate_limited(ip, username) is False
+
+        # But the IP bucket itself still has failures for other users
+        # (the IP bucket counts all attempts from this IP regardless of account)
+        # So another user from the same IP may still be blocked via IP bucket
+        for _ in range(settings.login_rate_limit_attempts):
+            record_failed_login(ip, other_user)
+        assert is_rate_limited(ip, other_user) is True
 
 
 # ============================================================================

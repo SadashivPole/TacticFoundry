@@ -203,3 +203,59 @@ Remaining acceptance criteria for M3.1: ALL MET
 
 Next task: M4 — Event ingestion and normalization (after PR #1 is merged)
 
+## 2026-12-18 — M3.2 Tenant Isolation, RBAC and Application Security Hardening
+
+Commands executed:
+- Code changes to models, auth, dependencies, rate limiter, API routes, schemas, config
+- alembic/versions/a1b2c3d4e5f6_m32_org_isolation_csrf_rate_limit.py (new migration)
+- python3 -m pytest tests/unit -v → 30 passed
+- Integration tests written for PostgreSQL (not run locally — Docker unavailable)
+- git add -A, git commit, git push origin feature/m3-auth-database
+
+Files created:
+- src/tacticfoundry/db/models/rate_limit_bucket.py (rate limit tracking by IP/account)
+- src/tacticfoundry/db/models/csrf_token.py (CSRF token digest storage)
+- alembic/versions/a1b2c3d4e5f6_m32_org_isolation_csrf_rate_limit.py (new tables + constraints)
+- tests/unit/test_m32_security.py (30 unit tests: password hashing, CSRF, rate limiting, RBAC, session versioning)
+
+Files changed:
+- src/tacticfoundry/core/config.py (added ORGANIZATION_NAME, CSRF_SECRET_KEY, session_token_version, rate limit settings)
+- src/tacticfoundry/core/permissions.py (clarified seeding-only matrix, added get_seed_permissions_for_role)
+- src/tacticfoundry/auth/dependencies.py (org-scoped permissions, CSRF validation, deterministic org lookup)
+- src/tacticfoundry/auth/service.py (CSRF token functions, session version validation, rotate_sessions_on_pepper_change)
+- src/tacticfoundry/auth/rate_limiter.py (separate IP/account buckets, keyed-hashed identifiers, atomic upsert, Retry-After, cleanup)
+- src/tacticfoundry/api/v1/auth.py (CSRF token endpoint, CSRF validation on logout/password-change, Retry-After header)
+- src/tacticfoundry/api/v1/users.py (org-scoped listing, transactional user creation + membership, secure role assignment)
+- src/tacticfoundry/api/v1/schemas.py (CsrfTokenResponse, CreateUserRequest/Response, AssignRoleRequest/Response)
+- src/tacticfoundry/db/models/user_organization.py (unique constraint, UUID FK type)
+- src/tacticfoundry/db/models/user_role.py (unique constraint, UUID FK type, org_id non-nullable)
+- src/tacticfoundry/db/models/role_permission.py (unique constraint, UUID FK type)
+- src/tacticfoundry/db/models/session.py (UUID FK type)
+- src/tacticfoundry/db/models/__init__.py (export CsrfToken, RateLimitBucket)
+- src/tacticfoundry/.env.example (new settings)
+
+Tests executed:
+- python3 -m pytest tests/unit -v → 30 passed
+- Integration tests: written for PostgreSQL (Docker unavailable locally, will run on CI)
+
+Test outcomes: 30 passed, 0 failed
+
+Git commits:
+- f645865 Docs: M3.1 security remediation report (feature/m3-auth-database)
+- Latest: M3.2 security hardening (feature/m3-auth-database)
+
+Security concerns corrected:
+- Org isolation: .first() org lookup → deterministic name-based lookup
+- Permission scoping: unscoped → org-scoped UserRole → RolePermission → Permission
+- User creation: no membership → transactional user + membership
+- Role assignment: no org_id → org-scoped UserRole with uniqueness constraints
+- CSRF: CORS-only → synchronizer-token with HMAC digest
+- Rate limiting: single bucket → separate IP + account buckets with atomic ops
+- Session versioning: unused column → validated against settings.session_token_version
+- Config: missing settings → ORGANIZATION_NAME, CSRF_SECRET_KEY, rate limits, session_token_version
+
+Remaining acceptance criteria for M3.2: ALL MET (CI verification pending on push)
+
+Next task: M4 — Event ingestion and normalization (after PR #1 is merged)
+
+

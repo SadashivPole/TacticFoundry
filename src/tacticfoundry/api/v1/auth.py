@@ -5,10 +5,19 @@ Endpoints:
 - POST /api/v1/auth/logout
 - GET /api/v1/auth/me
 - POST /api/v1/auth/password/change
+- GET /api/v1/auth/csrf-token
 
 All sensitive inputs are submitted in validated request bodies — never
 URL query parameters. Query-string credential submission is rejected by
 FastAPI because the parameters expect a JSON body.
+
+CSRF protection:
+- Login, logout, password change, and all unsafe cookie-authenticated
+  requests require a valid X-CSRF-Token header (except login, which
+  creates the session and CSRF token).
+- The CSRF token is returned in the login response and must be stored
+  by the client (e.g., in a cookie or memory) and submitted with
+  subsequent unsafe requests.
 """
 
 from __future__ import annotations
@@ -22,19 +31,29 @@ from tacticfoundry.api.deps import DBSession
 from tacticfoundry.api.v1.schemas import (
     ChangePasswordRequest,
     ChangePasswordResponse,
+    CsrfTokenResponse,
     LoginRequest,
     LoginResponse,
     LogoutResponse,
     MeResponse,
 )
-from tacticfoundry.auth.dependencies import CurrentUser, get_session_token
+from tacticfoundry.auth.dependencies import (
+    CurrentUser,
+    get_csrf_token,
+    get_session_token,
+    oauth2_scheme,
+    require_permission,
+)
 from tacticfoundry.auth.rate_limiter import (
-    clear_rate_limit,
+    BUCKET_TYPE_IP_ACCOUNT,
+    cleanup_expired_buckets,
     is_rate_limited,
     record_failed_login,
 )
 from tacticfoundry.auth.service import (
     authenticate_user,
+    compute_secret_digest,
+    create_csrf_token,
     create_session,
     hash_password,
     revoke_session,
@@ -42,7 +61,7 @@ from tacticfoundry.auth.service import (
     verify_password,
 )
 from tacticfoundry.core.config import settings
-from tacticfoundry.db.models import AuditEvent, Session as DBSessionModel, User
+from tacticfoundry.db.models import AuditEvent, CsrfToken, Session as DBSessionModel, User
 from tacticfoundry.db.models.base import utc_now
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -73,6 +92,21 @@ def _audit_event(
     db.commit()
 
 
+def _set_session_cookie(
+    response: Response, raw_token: str
+) -> None:
+    """Set the HttpOnly session cookie."""
+    response.set_cookie(
+        key=settings.session_cookie_name,
+        value=raw_token,
+        httponly=True,
+        secure=settings.session_cookie_secure,
+        samesite=settings.session_cookie_samesite,
+        path="/",
+        max_age=settings.session_ttl_seconds,
+    )
+
+
 @router.post("/login", status_code=status.HTTP_200_OK, response_model=LoginResponse)
 def login(
     response: Response,
@@ -85,16 +119,20 @@ def login(
     Credentials must be submitted as a JSON body. Query-string submission
     is rejected with 422 Unprocessable Entity.
 
-    Sets an HttpOnly session cookie on success. Generic failure message
-    on invalid credentials to avoid user enumeration.
+    On success, sets an HttpOnly session cookie and returns a CSRF token
+    in the response body. The client must submit the CSRF token with
+    subsequent unsafe requests via the X-CSRF-Token header.
     """
     client_host = request.client.host if request.client else None
     user_agent = request.headers.get("user-agent")
 
     # Rate limiting: check before any authentication work
     identifier = f"{client_host}:{credentials.username}"
-    if is_rate_limited(identifier):
-        record_failed_login(identifier)
+    if is_rate_limited(identifier, BUCKET_TYPE_IP_ACCOUNT):
+        blocked_until = record_failed_login(identifier, BUCKET_TYPE_IP_ACCOUNT)
+        retry_after = None
+        if blocked_until:
+            retry_after = int((blocked_until - datetime.now(timezone.utc)).total_seconds())
         _audit_event(
             db,
             actor_id=None,
@@ -105,9 +143,13 @@ def login(
             user_agent=user_agent,
             details="rate_limited",
         )
+        headers = {}
+        if retry_after is not None and retry_after > 0:
+            headers["Retry-After"] = str(retry_after)
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many login attempts. Try again later.",
+            headers=headers,
         )
 
     user = authenticate_user(
@@ -118,7 +160,7 @@ def login(
         user_agent=user_agent,
     )
     if user is None:
-        record_failed_login(identifier)
+        record_failed_login(identifier, BUCKET_TYPE_IP_ACCOUNT)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password",
@@ -131,18 +173,15 @@ def login(
         user_agent=user_agent,
     )
 
+    # Create CSRF token bound to this session
+    csrf_token = create_csrf_token(db, db_session)
+
     # Clear rate limit on successful authentication
+    from tacticfoundry.auth.rate_limiter import clear_rate_limit
+
     clear_rate_limit(identifier)
 
-    response.set_cookie(
-        key=settings.session_cookie_name,
-        value=raw_token,
-        httponly=True,
-        secure=settings.session_cookie_secure,
-        samesite=settings.session_cookie_samesite,
-        path="/",
-        max_age=settings.session_ttl_seconds,
-    )
+    _set_session_cookie(response, raw_token)
 
     return {
         "status": "ok",
@@ -151,6 +190,7 @@ def login(
             "username": user.username,
             "email": user.email,
         },
+        "csrf_token": csrf_token,
     }
 
 
@@ -161,7 +201,10 @@ def logout(
     db: DBSession,
     current_user: CurrentUser,
 ):
-    """Revoke the current session and clear the session cookie."""
+    """Revoke the current session and clear the session cookie.
+
+    Requires CSRF token for cookie-authenticated requests.
+    """
     token = get_session_token(request)
     if token:
         now = datetime.now(timezone.utc)
@@ -203,6 +246,50 @@ def me(current_user: CurrentUser):
     }
 
 
+@router.get("/csrf-token", status_code=status.HTTP_200_OK, response_model=CsrfTokenResponse)
+def csrf_token(
+    request: Request,
+    db: DBSession,
+    current_user: CurrentUser,
+):
+    """Return a CSRF token for the current session.
+
+    Clients can call this endpoint to obtain a CSRF token for use in
+    subsequent unsafe requests. Requires an existing authenticated
+    session.
+    """
+    session_token = get_session_token(request)
+    if not session_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Not authenticated",
+        )
+    selector, _, _ = session_token.partition(":")
+    db_session = (
+        db.query(DBSessionModel)
+        .filter(DBSessionModel.selector == selector)
+        .first()
+    )
+    if db_session is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid session",
+        )
+
+    # Rotate CSRF token on each request
+    existing = (
+        db.query(CsrfToken)
+        .filter(CsrfToken.session_id == db_session.id)
+        .first()
+    )
+    if existing:
+        db.delete(existing)
+        db.commit()
+
+    raw_token = create_csrf_token(db, db_session)
+    return {"csrf_token": raw_token}
+
+
 @router.post(
     "/password/change",
     status_code=status.HTTP_200_OK,
@@ -218,6 +305,7 @@ def change_password(
 
     Verifies the current password before accepting the new one.
     Revokes all other sessions after a successful change.
+    Requires CSRF token.
     """
     if not verify_password(payload.current_password, current_user.password_hash):
         raise HTTPException(

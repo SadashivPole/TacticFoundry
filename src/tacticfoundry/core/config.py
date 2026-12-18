@@ -35,6 +35,12 @@ class Settings(BaseSettings):
         description="SQLAlchemy database URL",
     )
 
+    # Organization (single-organization deployment)
+    organization_name: str = Field(
+        default="default",
+        description="Name of the default organization for single-org deployment",
+    )
+
     # Security
     secret_key: str = Field(
         default="change-me-in-production",
@@ -60,15 +66,31 @@ class Settings(BaseSettings):
         default="lax",
         description="lax, strict, or none",
     )
+    session_token_version: int = Field(
+        default=1,
+        description="Current session token version; incremented on pepper rotation to invalidate all sessions",
+    )
     allowed_cors_origins: str = Field(
         default="http://localhost:3000,http://127.0.0.1:3000",
         description="Comma-separated list of allowed CORS origins",
     )
+    csrf_secret_key: str = Field(
+        default="change-me-in-production",
+        description="Secret key for CSRF token signing",
+    )
 
     # Rate limiting
-    login_rate_limit_per_minute: int = Field(
-        default=10,
-        description="Max login attempts per minute per IP+account",
+    login_rate_limit_attempts: int = Field(
+        default=5,
+        description="Max login attempts per window before blocking",
+    )
+    login_rate_limit_window_seconds: int = Field(
+        default=900,
+        description="Rate-limit window in seconds (15 minutes)",
+    )
+    login_rate_limit_block_seconds: int = Field(
+        default=900,
+        description="Block duration in seconds after limit exceeded",
     )
 
     # Bootstrap
@@ -111,6 +133,18 @@ class Settings(BaseSettings):
                 )
         return v
 
+    @field_validator("csrf_secret_key")
+    @classmethod
+    def _validate_csrf_secret_key(cls, v: str, info) -> str:
+        """Reject default/insecure CSRF secret in production."""
+        if info.data.get("environment") == "production":
+            if v == "change-me-in-production" or len(v) < 32:
+                raise ValueError(
+                    "CSRF_SECRET_KEY must be at least 32 characters and "
+                    "not the default value in production"
+                )
+        return v
+
     @field_validator("session_cookie_samesite")
     @classmethod
     def _validate_samesite(cls, v: str) -> str:
@@ -123,7 +157,7 @@ class Settings(BaseSettings):
 
     @field_validator("session_cookie_secure")
     @classmethod
-    def _validate_cookie_secure(cls, v: bool, info) -> str:
+    def _validate_cookie_secure(cls, v: bool, info) -> bool:
         """Enforce secure cookies in production."""
         if info.data.get("environment") == "production" and not v:
             raise ValueError(
@@ -149,6 +183,8 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "SESSION_TOKEN_PEPPER must not use default in production"
                 )
+            if "change-me" in (self.csrf_secret_key or ""):
+                raise ValueError("CSRF_SECRET_KEY must not use default in production")
         return self
 
     @property

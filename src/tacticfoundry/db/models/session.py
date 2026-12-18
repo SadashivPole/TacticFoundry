@@ -6,6 +6,9 @@ Security design:
 - Raw session secrets are never stored.
 - Argon2 is never used for session tokens (only for passwords).
 - `token_version` supports deliberate invalidation when the pepper rotates.
+  - When the pepper rotates, increment token_version globally (or per-session
+    on next use) to invalidate all existing sessions.
+- Sessions are optionally organization-scoped via organization_id.
 """
 
 from __future__ import annotations

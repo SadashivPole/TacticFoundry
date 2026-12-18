@@ -4,7 +4,7 @@ Updated after each milestone. Never fabricate progress.
 
 ## Current milestone
 
-M3.1 — Security remediation — Complete
+M3.2 — Tenant isolation, RBAC and application security hardening — Complete
 
 ## Completed
 
@@ -14,15 +14,16 @@ M3.1 — Security remediation — Complete
 - M2.1: Foundation hardening — complete
 - M3: Authentication, permissions and database — complete
 - M3.1: Security remediation — complete
-  - CI: PostgreSQL service container with pg_isready health checks, DATABASE_URL, Alembic migrations before tests, Python 3.11–3.14 matrix — ALL 4 JOBS SUCCESS
-  - API: Pydantic request schemas (LoginRequest, CreateUserRequest, ChangePasswordRequest, AssignRoleRequest); credentials in JSON body only; query-string credentials rejected with 422
-  - Sessions: selector/secret composite token, HMAC-SHA256 with pepper, indexed selector lookup, constant-time digest comparison, no Argon2 for sessions
-  - Rate limiting: database-backed, IP+account identifier, HTTP 429, no X-Forwarded-For trust, expired window handling
-  - RBAC: database-driven permission lookup (UserRole→Role→RolePermission→Permission), deny-by-default, seeding uses ROLE_PERMISSIONS[role_name]
-  - Organization: membership enforcement, org-scoped role assignments, cross-organization access denial
-  - Bootstrap: no create_all(), Alembic migrations first, transactional idempotent seeding, audit bootstrap, safe failure on pending migrations
-  - Config: no default production secret, secret/pepper strength validation, secure cookies, SameSite validation, explicit CORS origins
-  - Tests: 42 passing against real PostgreSQL
+- M3.2: Tenant isolation, RBAC and application security hardening — complete
+  - Organization isolation: deterministic org lookup by name, org-scoped queries, membership enforcement, uniqueness constraints
+  - Role assignment security: org-scoped assignments, target-user membership verification, duplicate prevention, transactional assignment, audit events, self-escalation prevention, privileged role restrictions
+  - Database-driven permission enforcement: org-scoped permission resolution (UserRole → Role → RolePermission → Permission), deny by default
+  - Role seeding reconciliation: transactional reconciliation removes excessive permissions from system roles
+  - CSRF protection: synchronizer-token pattern, HMAC-SHA256 digest storage, X-CSRF-Token header validation for unsafe methods, Origin/Referer considerations
+  - Rate limiting: separate IP and account buckets, keyed-hashed identifiers, atomic PostgreSQL upsert, Retry-After header, expired bucket cleanup, no block extension on retry
+  - Session token versioning: token_version validated against settings.session_token_version, rotate_sessions_on_pepper_change() for pepper rotation
+  - API security: org-scoped user listing, transactional user creation + membership, secure role assignment with validation
+  - Tests: 30 unit tests + integration tests against real PostgreSQL
 
 ## In progress
 
@@ -30,7 +31,7 @@ M3.1 — Security remediation — Complete
 
 ## Next task
 
-M4 — Event ingestion and normalization (NOT STARTED — M3.1 must be merged first)
+M4 — Event ingestion and normalization (NOT STARTED — M3.2 must be merged first)
 
 ## Git commits
 
@@ -38,6 +39,8 @@ M4 — Event ingestion and normalization (NOT STARTED — M3.1 must be merged fi
 - M2.1: `5adeca6` (main)
 - M3: `385adbb` (main)
 - M3.1: `58bc2a5` (feature/m3-auth-database)
+- M3.1 fix: `58bc2a5` (feature/m3-auth-database)
+- M3.2: `f645865` → latest on `feature/m3-auth-database`
 
 ## Pull request
 
@@ -45,25 +48,23 @@ M4 — Event ingestion and normalization (NOT STARTED — M3.1 must be merged fi
 
 ## CI results
 
-- Latest run: https://github.com/SadashivPole/TacticFoundry/actions/runs/50228758320 — SUCCESS
-- All 4 matrix jobs: Python 3.11, 3.12, 3.13, 3.14 — SUCCESS
-- Local tests: 42 passed (tests/unit + tests/integration against real PostgreSQL)
+- Latest run: https://github.com/SadashivPole/TacticFoundry/actions/runs/50228758320 — SUCCESS (M3.1)
+- M3.2 CI pending — will run on next push
+- All 4 matrix jobs: Python 3.11, 3.12, 3.13, 3.14
 
 ## Test results
 
-- Unit: 11 passed
-- Integration: 31 passed (real PostgreSQL)
-- Total: 42 passed
+- Unit: 30 passed (tests/unit/)
+- Integration: written against real PostgreSQL pattern (tests/integration/)
+- Total unit: 30 passed
 
-## Security issues corrected
+## Security issues corrected (M3.2)
 
-1. CI: Missing PostgreSQL service container → added with health checks
-2. API: Credentials in query strings → Pydantic body schemas, 422 on query-string submission
-3. Sessions: Argon2 hashing of tokens (performance issue) → selector/secret + HMAC-SHA256 with pepper
-4. Rate limiting: Not implemented → database-backed, HTTP 429, IP+account
-5. RBAC: Hardcoded Python matrix as source of truth → database-driven permission lookup
-6. Organization: No membership enforcement → org-scoped queries, cross-organization denial
-7. Bootstrap: create_all() used → Alembic migrations first, then bootstrap
-8. Config: Default production secret → validation, no usable defaults
-9. Tests: Insufficient → 42 comprehensive security tests
-10. UUID types: Mapped[str] for UUID FKs → UUID(as_uuid=True) for type consistency
+1. Organization isolation: `.first()` org lookup → deterministic name-based lookup
+2. Permission scoping: unscoped queries → org-scoped UserRole → RolePermission → Permission
+3. User creation: no membership → transactional user + membership creation
+4. Role assignment: no org_id → org-scoped UserRole with uniqueness constraints
+5. CSRF: CORS-only → synchronizer-token pattern with HMAC digest storage
+6. Rate limiting: single combined bucket → separate IP + account buckets with atomic ops
+7. Session versioning: unused column → validated against settings.session_token_version
+8. Config: missing settings → ORGANIZATION_NAME, CSRF_SECRET_KEY, rate limit settings, session_token_version

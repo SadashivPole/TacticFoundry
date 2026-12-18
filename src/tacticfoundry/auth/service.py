@@ -22,7 +22,12 @@ from sqlalchemy.orm import Session
 
 from tacticfoundry.core.config import settings
 from tacticfoundry.db.base import SessionLocal
-from tacticfoundry.db.models import AuditEvent, LoginAttempt, Session as DBSession, User
+from tacticfoundry.db.models import (
+    AuditEvent,
+    LoginAttempt,
+    Session as DBSession,
+    User,
+)
 from tacticfoundry.db.models.base import utc_now
 
 # Argon2id is the recommended modern password hashing algorithm (PHC winner).
@@ -154,6 +159,11 @@ def validate_composite_token(
     if not hmac.compare_digest(session.secret_digest, expected_digest):
         return None
 
+    # Token version check: sessions created before a pepper rotation
+    # have an older token_version and are invalidated.
+    if session.token_version != settings.session_token_version:
+        return None
+
     if session.is_revoked:
         return None
 
@@ -280,3 +290,94 @@ def _audit(
     )
     db.add(event)
     db.commit()
+
+
+# --- CSRF token management ---
+
+
+def generate_csrf_token() -> str:
+    """Generate an unpredictable CSRF token."""
+    return secrets.token_urlsafe(32)
+
+
+def compute_csrf_token_digest(csrf_token: str, pepper: str | None = None) -> str:
+    """Compute HMAC-SHA256(csrf_token, csrf_secret_key) for storage."""
+    import hashlib
+    import hmac
+
+    p = pepper or settings.csrf_secret_key
+    return hmac.new(p.encode("utf-8"), csrf_token.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
+def create_csrf_token(
+    db: Session,
+    session_db_obj: DBSession,
+    ttl_seconds: int | None = None,
+) -> str:
+    """Create a CSRF token bound to a session.
+
+    Returns the raw CSRF token (returned to client once). Only the
+    digest is stored.
+    """
+    from datetime import timedelta
+
+    from tacticfoundry.db.models.csrf_token import CsrfToken
+
+    ttl = ttl_seconds or settings.session_ttl_seconds
+    expires_at = utc_now() + timedelta(seconds=ttl)
+
+    raw_token = generate_csrf_token()
+    token_digest = compute_csrf_token_digest(raw_token)
+
+    csrf_record = CsrfToken(
+        session_id=session_db_obj.id,
+        token_digest=token_digest,
+        expires_at=expires_at,
+    )
+    db.add(csrf_record)
+    db.commit()
+
+    return raw_token
+
+
+def validate_csrf_token(
+    db: Session,
+    raw_token: str,
+    session_db_obj: DBSession,
+) -> bool:
+    """Validate a CSRF token against the stored digest for a session."""
+    from tacticfoundry.db.models.csrf_token import CsrfToken
+
+    csrf_record = (
+        db.query(CsrfToken)
+        .filter(CsrfToken.session_id == session_db_obj.id)
+        .first()
+    )
+    if csrf_record is None:
+        return False
+
+    now = utc_now()
+    if csrf_record.expires_at < now:
+        return False
+
+    expected_digest = compute_csrf_token_digest(raw_token)
+    return hmac.compare_digest(csrf_record.token_digest, expected_digest)
+
+
+# --- Session version rotation ---
+
+
+def rotate_sessions_on_pepper_change(db: Session, new_token_version: int) -> int:
+    """Invalidate all sessions by incrementing token_version when the pepper rotates.
+
+    All existing sessions become invalid because their secret_digest was
+    computed with the old pepper. Returns the count of sessions updated.
+    """
+    sessions = db.query(DBSession).filter(DBSession.is_revoked == False).all()  # noqa: E712
+    count = 0
+    for s in sessions:
+        s.token_version = new_token_version
+        count += 1
+    if count:
+        db.commit()
+    return count

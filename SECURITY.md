@@ -40,8 +40,18 @@ We will acknowledge receipt within 5 business days and provide an initial assess
 - Login rate limiting (database-backed, works across multiple workers)
 - CSRF protection for cookie-authenticated state-changing requests
 - HttpOnly, SameSite session cookies
-- RBAC deny-by-default enforced on the backend (database-driven)
+- RBAC deny-by-default enforced on the backend (database-driven, organization-scoped)
 - Bootstrap admin command is interactive (no hardcoded default password)
+
+## Organization isolation (single-organization release)
+
+- All users must belong to the configured default organization (`ORGANIZATION_NAME`)
+- Organization resolved deterministically by name — never `.first()` on unordered query
+- User-role assignments are organization-scoped with database uniqueness constraints
+- User management queries are organization-scoped
+- Cross-organization access returns HTTP 403
+- Newly created users receive membership in the active organization
+- No automatic role assignment to newly created users
 
 ## Authentication specifics
 
@@ -53,22 +63,36 @@ We will acknowledge receipt within 5 business days and provide an initial assess
 - Session cookie: HttpOnly, SameSite=lax (strict in production), secure in production
 - Session TTL: configurable (default 3600 seconds)
 - Revocation: server-side `is_revoked` flag + `expires_at` + `token_version`
+- Token versioning: `session_token_version` setting; incrementing invalidates all sessions
 - All auth events (login success/failure, logout, password change, session create) written to `audit_events` table
 - No credentials or secrets logged in audit events
 
+## CSRF protection specifics
+
+- Synchronizer-token pattern for cookie-authenticated state-changing requests
+- CSRF token generated per session, stored as HMAC-SHA256 digest (never raw)
+- Returned to client via login response or `/api/v1/auth/csrf-token` endpoint
+- Required in `X-CSRF-Token` header for POST, PUT, PATCH, DELETE cookie-authenticated requests
+- Bearer-token authentication exempt (stateless clients)
+- Constant-time digest comparison
+- Token expires with session
+
 ## Rate limiting specifics
 
-- Tracks failed login attempts per (IP, username) identifier
-- Database-backed store works across multiple application workers
+- Settings: `LOGIN_RATE_LIMIT_ATTEMPTS`, `LOGIN_RATE_LIMIT_WINDOW_SECONDS`, `LOGIN_RATE_LIMIT_BLOCK_SECONDS`
+- Separate buckets per source IP and per account identifier
+- Bucket identifiers keyed-hashed before storage (no raw IPs/usernames)
+- Atomic PostgreSQL upsert for concurrency safety across workers
+- Returns HTTP 429 with `Retry-After` header when blocked
+- Block not extended by retries during lockout
+- Expired buckets cleaned up periodically
 - Does not trust X-Forwarded-For; uses direct client IP
-- Returns HTTP 429 when limit exceeded
-- Rate-limit window expires after 15 minutes
-- Cleared on successful login
 
 ## Configuration hardening
 
 - `SECRET_KEY`: minimum 32 characters, not the default value in production
 - `SESSION_TOKEN_PEPPER`: minimum 32 characters, not the default value in production
+- `CSRF_SECRET_KEY`: minimum 32 characters, not the default value in production
 - `SESSION_COOKIE_SECURE`: must be True in production
 - `SESSION_COOKIE_SAMESITE`: lax or strict in production
 - `ALLOWED_CORS_ORIGINS`: explicit list, no wildcards

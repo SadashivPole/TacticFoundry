@@ -9,8 +9,10 @@ Bucket identifiers are keyed-hashed before storage using a dedicated
 RATE_LIMIT_KEY (never CSRF_SECRET_KEY) to avoid storing raw sensitive
 identifiers unnecessarily.
 
-Uses atomic PostgreSQL operations (SELECT ... FOR UPDATE) for
-concurrency safety across multiple application workers.
+Uses atomic PostgreSQL operations for concurrency safety across
+multiple application workers. All bucket updates for a single failed
+authentication event occur within one database transaction to ensure
+transactional consistency — no partial bucket updates.
 
 Does not trust X-Forwarded-For; uses the direct client IP from the
 transport layer.
@@ -35,6 +37,14 @@ from tacticfoundry.db.models.base import utc_now
 BUCKET_TYPE_IP = "ip"
 BUCKET_TYPE_ACCOUNT = "account"
 BUCKET_TYPE_IP_ACCOUNT = "ip_account"
+
+# Lock acquisition order: IP, account, combined — consistent across all
+# code paths to prevent deadlocks.
+_BUCKET_ORDER = (
+    BUCKET_TYPE_IP,
+    BUCKET_TYPE_ACCOUNT,
+    BUCKET_TYPE_IP_ACCOUNT,
+)
 
 
 def _normalize_ip(client_ip: str | None) -> str:
@@ -80,16 +90,17 @@ def _is_bucket_blocked(bucket: RateLimitBucket | None, now: datetime) -> bool:
     return bucket.attempt_count >= settings.login_rate_limit_attempts
 
 
-def _upsert_bucket(
+def _upsert_bucket_in_txn(
     db: Session,
     bucket_key: str,
     bucket_type: str,
     now: datetime,
     increment: bool = True,
 ) -> RateLimitBucket | None:
-    """Atomically upsert a rate-limit bucket row.
+    """Atomically upsert a rate-limit bucket row within an open transaction.
 
     Uses SELECT ... FOR UPDATE for concurrency safety across workers.
+    Assumes the caller holds an open transaction and will commit/rollback.
     Returns the bucket row after the operation, or None if the bucket
     is currently blocked and should not be incremented.
     """
@@ -113,35 +124,39 @@ def _upsert_bucket(
             existing.attempt_count = 1 if increment else 0
             existing.window_start = now
             existing.blocked_until = None
-            db.commit()
             return existing
+        # Within window, not blocked — increment below
+    else:
+        # No existing row — create via INSERT ... ON CONFLICT for atomicity
+        from sqlalchemy.dialects.postgresql import insert
 
-    # Perform atomic upsert
-    from sqlalchemy.dialects.postgresql import insert
-
-    stmt = (
-        insert(RateLimitBucket)
-        .values(
-            bucket_key=bucket_key,
-            bucket_type=bucket_type,
-            attempt_count=1 if increment else 0,
-            window_start=now,
-            blocked_until=None,
-        )
-        .on_conflict_do_update(
-            index_elements=[RateLimitBucket.bucket_key],
-            set_=dict(
-                attempt_count=RateLimitBucket.attempt_count + (1 if increment else 0),
+        stmt = (
+            insert(RateLimitBucket)
+            .values(
+                bucket_key=bucket_key,
+                bucket_type=bucket_type,
+                attempt_count=1 if increment else 0,
                 window_start=now,
                 blocked_until=None,
-            ),
+            )
+            .on_conflict_do_update(
+                index_elements=[RateLimitBucket.bucket_key],
+                set_=dict(
+                    attempt_count=RateLimitBucket.attempt_count
+                    + (1 if increment else 0),
+                    window_start=now,
+                    blocked_until=None,
+                ),
+            )
+            .returning(RateLimitBucket)
         )
-        .returning(RateLimitBucket)
-    )
-    result = db.execute(stmt)
-    db.commit()
-    row = result.fetchone()
-    return row[0] if row else None
+        result = db.execute(stmt)
+        row = result.fetchone()
+        return row[0] if row else None
+
+    # Increment attempt count in memory; committed by caller
+    existing.attempt_count += 1 if increment else 0
+    return existing
 
 
 def is_rate_limited(
@@ -156,6 +171,9 @@ def is_rate_limited(
     - Combined IP+account bucket
 
     Any blocked bucket results in rate limiting.
+
+    Uses a read-only session with FOR UPDATE locks for consistency
+    with concurrent writers.
     """
     db = SessionLocal()
     try:
@@ -170,15 +188,16 @@ def is_rate_limited(
             _normalize_ip(client_ip) + _normalize_account(normalized_account_identifier),
         )
 
-        for bucket_type, ident_hash in [
+        for bucket_type, ident_hash in (
             (BUCKET_TYPE_IP, ip_hash),
             (BUCKET_TYPE_ACCOUNT, account_hash),
             (BUCKET_TYPE_IP_ACCOUNT, combined_hash),
-        ]:
+        ):
             bkey = _bucket_key(bucket_type, ident_hash)
             bucket = (
                 db.query(RateLimitBucket)
                 .filter(RateLimitBucket.bucket_key == bkey)
+                .with_for_update()
                 .first()
             )
             if _is_bucket_blocked(bucket, now):
@@ -195,10 +214,12 @@ def record_failed_login(
 ) -> datetime | None:
     """Record a failed login attempt.
 
-    Increments all three buckets atomically. Returns the blocked_until
+    Increments all three buckets (IP, account, combined) atomically
+    within a single database transaction. Returns the blocked_until
     timestamp if the identifier is now blocked, None otherwise.
 
-    Does not extend an existing block.
+    Does not extend an existing block. If any bucket update fails,
+    the entire transaction is rolled back — no partial bucket updates.
     """
     db = SessionLocal()
     try:
@@ -215,56 +236,45 @@ def record_failed_login(
 
         newly_blocked = None
 
-        for bucket_type, ident_hash in [
+        # Process buckets in consistent lock order to prevent deadlocks.
+        for bucket_type, ident_hash in (
             (BUCKET_TYPE_IP, ip_hash),
             (BUCKET_TYPE_ACCOUNT, account_hash),
             (BUCKET_TYPE_IP_ACCOUNT, combined_hash),
-        ]:
+        ):
             bkey = _bucket_key(bucket_type, ident_hash)
+            bucket = _upsert_bucket_in_txn(db, bkey, bucket_type, now, increment=True)
 
-            # Check current state first (with lock)
-            existing = (
-                db.query(RateLimitBucket)
-                .filter(RateLimitBucket.bucket_key == bkey)
-                .with_for_update()
-                .first()
-            )
-
-            if existing is not None:
-                # Already blocked — do not increment or extend
-                if existing.blocked_until is not None and existing.blocked_until > now:
-                    if newly_blocked is None or existing.blocked_until > newly_blocked:
-                        newly_blocked = existing.blocked_until
-                    continue
-                # Window expired — reset
+            if bucket is None:
+                # Bucket is blocked — do not increment further
+                existing = (
+                    db.query(RateLimitBucket)
+                    .filter(RateLimitBucket.bucket_key == bkey)
+                    .first()
+                )
                 if (
-                    existing.window_start
-                    + timedelta(seconds=settings.login_rate_limit_window_seconds)
-                    < now
+                    existing is not None
+                    and existing.blocked_until is not None
+                    and existing.blocked_until > now
+                    and (newly_blocked is None or existing.blocked_until > newly_blocked)
                 ):
-                    existing.attempt_count = 1
-                    existing.window_start = now
-                    existing.blocked_until = None
-                    db.commit()
-                    continue
+                    newly_blocked = existing.blocked_until
+                continue
 
-            # Increment attempt count via atomic upsert
-            bucket = _upsert_bucket(
-                db, bkey, bucket_type, now, increment=True
-            )
-            if bucket is not None and bucket.attempt_count >= settings.login_rate_limit_attempts:
-                # Block for the configured duration
+            # Check if this increment crossed the threshold
+            if bucket.attempt_count >= settings.login_rate_limit_attempts:
                 block_until = now + timedelta(
                     seconds=settings.login_rate_limit_block_seconds
                 )
-                db.query(RateLimitBucket).filter(
-                    RateLimitBucket.bucket_key == bkey
-                ).update({"blocked_until": block_until})
-                db.commit()
+                bucket.blocked_until = block_until
                 if newly_blocked is None or block_until > newly_blocked:
                     newly_blocked = block_until
 
+        db.commit()
         return newly_blocked
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
 
@@ -272,27 +282,25 @@ def record_failed_login(
 def clear_rate_limit(normalized_account_identifier: str) -> None:
     """Clear rate-limit state for an account identifier.
 
-    Called on successful authentication. Clears the account bucket and
-    combined IP+account buckets, but does NOT indiscriminately remove
-    IP-wide protection (other accounts sharing the same IP retain their
-    IP bucket state).
+    Called on successful authentication. Clears only the account bucket
+    for the given account. IP-wide protection is preserved (other
+    accounts sharing the same IP retain their IP bucket state).
+    Combined buckets expire naturally via their window TTL and are not
+    explicitly cleared here because the IP is not known at call time.
     """
     db = SessionLocal()
     try:
         account_hash = _hash_identifier(
             settings.rate_limit_key, _normalize_account(normalized_account_identifier)
         )
-        # We cannot reconstruct the IP here, so clear account and
-        # combined buckets by prefix matching on the hash is not
-        # possible directly. Instead, clear all buckets whose bucket_key
-        # starts with the account/combined prefix for this account.
-        # Simpler approach: clear the account bucket and any combined
-        # buckets matching this account hash.
         account_bkey = _bucket_key(BUCKET_TYPE_ACCOUNT, account_hash)
         db.query(RateLimitBucket).filter(
             RateLimitBucket.bucket_key == account_bkey
         ).delete()
         db.commit()
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()
 
@@ -314,5 +322,8 @@ def cleanup_expired_buckets() -> int:
         )
         db.commit()
         return count
+    except Exception:
+        db.rollback()
+        raise
     finally:
         db.close()

@@ -10,6 +10,10 @@ CSRF protection:
 - State-changing requests (POST, PUT, PATCH, DELETE) that use cookie
   authentication must include a valid X-CSRF-Token header.
 - Bearer-token authentication is exempt from CSRF (stateless clients).
+- If both a session cookie and a Bearer token are present, the request is
+  rejected as ambiguous — the client must authenticate using exactly one
+  method. This prevents a malformed Bearer header from bypassing cookie
+  CSRF validation and prevents session fixation via credential mixing.
 """
 
 from __future__ import annotations
@@ -26,7 +30,6 @@ from tacticfoundry.api.deps import DBSession
 from tacticfoundry.auth.rate_limiter import clear_rate_limit
 from tacticfoundry.auth.service import (
     compute_csrf_token_digest,
-    generate_csrf_token,
     validate_composite_token,
 )
 from tacticfoundry.core.config import settings
@@ -103,22 +106,83 @@ def _require_organization_membership(
         )
 
 
+def _validate_session(db: DBSession, session_token: str) -> DBSessionModel:
+    """Validate a session token (cookie or Bearer) and return the DB session.
+
+    Uses one indexed lookup by unique selector, then constant-time
+    HMAC comparison of the secret digest. Validates session token_version.
+    Raises HTTP 401 if the session is invalid, expired, or revoked.
+    """
+    if ":" not in session_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid session token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    selector, _, _secret = session_token.partition(":")
+
+    # One indexed lookup by unique selector
+    db_session = (
+        db.query(DBSessionModel)
+        .filter(DBSessionModel.selector == selector)
+        .first()
+    )
+    if db_session is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired session",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    # Constant-time HMAC verification
+    if not validate_composite_token(db, session_token, db_session):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired session",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    return db_session
+
+
+def _get_authenticated_user(db: DBSession, db_session: DBSessionModel) -> User:
+    """Return the user for a validated session, or raise HTTP 401."""
+    user = db.query(User).filter(User.id == db_session.user_id).first()
+    if user is None or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User not found or inactive",
+        )
+    return user
+
+
+def _clear_rate_limit_for_user(request: Request, user: User) -> None:
+    """Clear rate-limit state for the authenticated user on success.
+
+    Clears the account bucket only (IP-wide protection for other accounts
+    sharing the same IP is preserved).
+    """
+    client_host = request.client.host if request.client else None
+    normalized_account = user.username.strip().lower()
+    clear_rate_limit(normalized_account)
+
+
 def _validate_csrf(
     request: Request,
     db: DBSession,
     session_db_obj: DBSessionModel,
 ) -> None:
-    """Validate CSRF token for unsafe cookie-authenticated requests.
+    """Validate CSRF token for cookie-authenticated unsafe requests.
 
-    Bearer-token (Authorization header) clients are stateless and
-    exempt. Cookie-authenticated clients must present a valid CSRF
-    token bound to their session.
+    This function is ONLY called when the request is authenticated via
+    session cookie. Bearer-token authentication is exempt from CSRF and
+    never calls this function.
+
+    Bearer tokens are never allowed to bypass cookie CSRF validation:
+    if a session cookie is present, CSRF is always enforced for unsafe
+    methods regardless of any Authorization header.
     """
-    # Skip CSRF for bearer token authentication
-    auth_header = request.headers.get("Authorization", "")
-    if auth_header.startswith("Bearer "):
-        return
-
     # Only unsafe methods need CSRF
     if request.method not in UNSAFE_METHODS:
         return
@@ -158,7 +222,7 @@ def _validate_csrf(
             detail="Invalid CSRF token",
         )
 
-    # Origin validation for browser-based cookie-authenticated requests
+    # Origin validation for cookie-authenticated requests
     origin = request.headers.get("Origin")
     referer = request.headers.get("Referer")
     trusted_origins = settings.cors_origin_list
@@ -185,7 +249,6 @@ def _validate_csrf(
     else:
         # Missing Origin and Referer: for cookie-authenticated unsafe
         # requests from a browser, this is suspicious. Reject to be safe.
-        # API clients using bearer tokens are exempted above.
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Origin or Referer header required",
@@ -199,70 +262,58 @@ def get_current_user(
 ) -> User:
     """Return the authenticated user for the request, or raise 401.
 
-    Session token is read from the HttpOnly cookie (or bearer token for
-    API clients). Uses one indexed lookup by selector, then constant-time
-    HMAC comparison of the secret digest. Validates session token_version.
+    Authentication-source decision (authoritative):
 
-    Enforces organization membership and CSRF protection.
+    1. If BOTH a session cookie and a Bearer token are present → reject
+       with HTTP 401 (ambiguous authentication). The client must use
+       exactly one method.
+    2. If only a session cookie is present → authenticate via cookie,
+       enforce CSRF on unsafe methods regardless of any Authorization
+       header.
+    3. If only a Bearer token is present → authenticate via Bearer,
+       CSRF exempt (stateless client).
+    4. If neither → HTTP 401.
+
+    A malformed Bearer header never bypasses cookie CSRF validation:
+    if a session cookie is present, CSRF is always enforced for unsafe
+    methods.
     """
-    session_token = get_session_token(request) or token
-    if not session_token:
+    session_cookie = get_session_token(request)
+    bearer_token = token
+
+    has_cookie = session_cookie is not None
+    has_bearer = bearer_token is not None
+
+    # Reject ambiguous simultaneous cookie and Bearer credentials.
+    if has_cookie and has_bearer:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Not authenticated",
+            detail="Ambiguous authentication: provide either a session cookie or a Bearer token, not both",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    if ":" not in session_token:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid session token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+    # Cookie authentication path — CSRF always enforced for unsafe methods.
+    if has_cookie:
+        db_session = _validate_session(db, session_cookie)
+        user = _get_authenticated_user(db, db_session)
+        _require_organization_membership(db, user, get_current_organization(db))
+        _validate_csrf(request, db, db_session)
+        _clear_rate_limit_for_user(request, user)
+        return user
 
-    selector, _, _secret = session_token.partition(":")
+    # Bearer authentication path — CSRF exempt.
+    if has_bearer:
+        db_session = _validate_session(db, bearer_token)
+        user = _get_authenticated_user(db, db_session)
+        _require_organization_membership(db, user, get_current_organization(db))
+        _clear_rate_limit_for_user(request, user)
+        return user
 
-    # One indexed lookup by unique selector
-    db_session = (
-        db.query(DBSessionModel)
-        .filter(DBSessionModel.selector == selector)
-        .first()
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Not authenticated",
+        headers={"WWW-Authenticate": "Bearer"},
     )
-    if db_session is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired session",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    # Constant-time HMAC verification
-    if not validate_composite_token(db, session_token, db_session):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired session",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    user = db.query(User).filter(User.id == db_session.user_id).first()
-    if user is None or not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found or inactive",
-        )
-
-    # Enforce organization membership
-    organization = get_current_organization(db)
-    _require_organization_membership(db, user, organization)
-
-    # CSRF validation for unsafe cookie-authenticated requests
-    _validate_csrf(request, db, db_session)
-
-    # Clear rate limit on successful authentication (account-specific only)
-    client_host = request.client.host if request.client else None
-    normalized_account = user.username.strip().lower()
-    clear_rate_limit(normalized_account)
-
-    return user
 
 
 def get_db_user_permissions(

@@ -426,7 +426,7 @@ class TestDatabaseDrivenPermissions:
         )
         from tacticfoundry.auth.dependencies import get_db_user_permissions
 
-        org_a = Organization(name="org-perm-a", display_name="Perm Org A")
+        org_a = Organization(name="default", display_name="Perm Org A")
         org_b = Organization(name="org-perm-b", display_name="Perm Org B")
         db_session.add(org_a)
         db_session.add(org_b)
@@ -537,7 +537,7 @@ class TestRoleReconciliation:
         from tacticfoundry.db.models import Organization, Role, Permission, RolePermission
         from tacticfoundry.core.permissions import ROLES, get_seed_permissions_for_role
 
-        org = Organization(name="org-reconcile", display_name="Reconcile Org")
+        org = Organization(name="default", display_name="Reconcile Org")
         db_session.add(org)
         db_session.commit()
 
@@ -1057,7 +1057,7 @@ class TestPrivilegedRoleAssignment:
         )
         from tacticfoundry.auth.service import create_session
 
-        org = Organization(name="priv-org", display_name="Priv Org")
+        org = Organization(name="default", display_name="Priv Org")
         db_session.add(org)
         db_session.commit()
 
@@ -1146,7 +1146,7 @@ class TestPrivilegedRoleAssignment:
         )
         from tacticfoundry.auth.service import create_session
 
-        org = Organization(name="priv-org2", display_name="Priv Org 2")
+        org = Organization(name="default", display_name="Priv Org 2")
         db_session.add(org)
         db_session.commit()
 
@@ -1234,7 +1234,7 @@ class TestPrivilegedRoleAssignment:
         )
         from tacticfoundry.auth.service import create_session
 
-        org = Organization(name="self-org", display_name="Self Org")
+        org = Organization(name="default", display_name="Self Org")
         db_session.add(org)
         db_session.commit()
 

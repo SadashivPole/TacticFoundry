@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from tacticfoundry.api.app import app
 from tacticfoundry.api.deps import get_db
 from tacticfoundry.core.config import settings
-from tacticfoundry.db.base import Base
+from tacticfoundry.db.base import Base, SessionLocal
 
 engine = create_engine(settings.database_url)
 TestingSessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)

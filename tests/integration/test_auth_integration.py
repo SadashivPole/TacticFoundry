@@ -821,7 +821,7 @@ class TestCSRFAndOrigin:
         from tacticfoundry.auth.service import create_session
         from tacticfoundry.db.models import Organization, User, UserOrganization
 
-        org = Organization(name=f"csrf-org-{username_suffix}", display_name=f"CSRF Org {username_suffix}")
+        org = Organization(name="default", display_name=f"CSRF Org {username_suffix}")
         db_session.add(org)
         db_session.commit()
 

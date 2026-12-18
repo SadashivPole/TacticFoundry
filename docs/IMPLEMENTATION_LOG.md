@@ -64,3 +64,142 @@ Git commits: second commit pending (M2.1 corrective changes)
 Remaining acceptance criteria for M2.1: all met except CI results inspection (workflow pushed to GitHub; results to be inspected on GitHub Actions)
 
 Next task: M3 — Authentication, permissions and database (branch feature/m3-auth-database)
+
+## 2026-12-18 — M3 Authentication, Authorization and Database
+
+Commands executed:
+- python3 -m pip install SQLAlchemy psycopg2-binary alembic passlib[argon2] python-dotenv fastapi argon2-cffi httpx
+- python3 -m pip install pydantic-settings
+- alembic init alembic
+- docker compose up -d (PostgreSQL:15-alpine)
+- python3 -m alembic revision --autogenerate -m "Initial schema..."
+- python3 -m alembic upgrade head
+- python3 -m pytest tests/unit tests/integration -v
+
+Files created:
+- src/tacticfoundry/core/config.py (environment-based Pydantic Settings)
+- src/tacticfoundry/core/permissions.py (RBAC: 9 roles, granular permissions, deny-by-default)
+- src/tacticfoundry/auth/service.py (Argon2id hashing, session management, authenticate_user, audit)
+- src/tacticfoundry/auth/dependencies.py (get_current_user, require_permission)
+- src/tacticfoundry/db/models/organization.py, user.py, role.py, permission.py, role_permission.py, user_organization.py, user_role.py, session.py, audit_event.py, __init__.py
+- src/tacticfoundry/db/models/base.py (UUIDMixin, TimestampMixin, utc_now)
+- src/tacticfoundry/api/deps.py (get_db)
+- src/tacticfoundry/api/app.py (FastAPI app, CORS, health, auth + users routers)
+- src/tacticfoundry/api/v1/auth.py (login, logout, me, password/change)
+- src/tacticfoundry/api/v1/users.py (list/create users, roles, permissions)
+- src/tacticfoundry/cli.py (bootstrap-admin interactive command)
+- alembic.ini, alembic/env.py, alembic/versions/33bb81229bdc_initial_schema_*.py
+- docker-compose.yml (PostgreSQL service)
+- .env.example (configuration template, no secrets)
+
+Files changed:
+- pyproject.toml (added dependencies: SQLAlchemy, psycopg2-binary, alembic, passlib, argon2-cffi, python-dotenv, fastapi, pydantic, pydantic-settings, httpx; added httpx to test deps)
+- src/tacticfoundry/auth/service.py (argon2 scheme name fix)
+- src/tacticfoundry/cli.py (Base import fix)
+- alembic/env.py (import models for autogenerate)
+
+Files removed:
+- ci-workflows/ (already removed in M2.1)
+
+Tests executed:
+- python3 -m pytest tests/unit -v → 11 passed
+- python3 -m pytest tests/integration -v → 4 passed (real PostgreSQL)
+
+Test outcomes: 15 passed total
+
+Git commits: none yet on feature/m3-auth-database (pending)
+
+Security concerns:
+- Session tokens hashed before storage (never raw)
+- Generic authentication failure messages (no user enumeration)
+- Password minimum length 8 characters
+- HttpOnly, SameSite session cookies
+- Deny-by-default RBAC enforced on backend
+- No hardcoded passwords; bootstrap-admin is interactive
+
+Remaining acceptance criteria for M3:
+- [x] Database models (User, Organization, Role, Permission, Session, AuditEvent, associations)
+- [x] SQLAlchemy 2.x + Alembic migrations applied to PostgreSQL
+- [x] Argon2id password hashing
+- [x] Server-side revocable sessions with token-hash storage
+- [x] Login/logout/me/password-change API
+- [x] RBAC with 9 roles, deny-by-default, backend enforcement
+- [x] Audit logging for auth events
+- [x] Environment config + .env.example + Docker Compose
+- [x] Bootstrap admin command (no hardcoded password)
+- [x] Unit tests (password hashing, RBAC)
+- [x] Integration tests against PostgreSQL (user, auth, session, audit)
+- [ ] CSRF protection tests
+- [ ] Rate limiting tests
+- [ ] Privilege escalation tests
+- [ ] Commit and push feature/m3-auth-database
+- [ ] Open pull request against main
+
+Next task: Complete remaining M3 security tests, commit, push, open PR.
+
+## 2026-12-18 — M3.1 Security Remediation
+
+Commands executed:
+- python3 -m pip install -e ".[test]" -q (reinstalled with updated deps)
+- docker compose up -d (PostgreSQL:15-alpine)
+- python3 -m alembic revision --autogenerate -m "Session selector/secret redesign..." (migration 048320e31aa3)
+- python3 -m alembic upgrade head (applied migration to PostgreSQL)
+- python3 -m alembic revision --autogenerate -m "Fix UUID FK types..." (migration 692a4e3aca8d, empty/no-op)
+- Dropped and recreated public schema, re-ran alembic upgrade head
+- python3 -m pytest tests/ -v → 42 passed
+- git add -A, git commit, git push origin feature/m3-auth-database
+
+Files created:
+- src/tacticfoundry/api/v1/schemas.py (Pydantic request/response schemas)
+- src/tacticfoundry/auth/rate_limiter.py (database-backed rate limiting)
+- src/tacticfoundry/db/models/login_attempt.py (rate limit tracking)
+- alembic/versions/048320e31aa3_session_selector_redesign.py (session schema migration)
+- alembic/versions/692a4e3aca8d_fix_uuid_fk_types_in_association_tables.py (UUID type alignment)
+
+Files changed:
+- .github/workflows/ci.yml (PostgreSQL service container, health checks, migrations, Python 3.11-3.14 matrix)
+- pyproject.toml (added argon2-cffi, httpx to dependencies)
+- src/tacticfoundry/api/app.py (CORS from settings, startup validation)
+- src/tacticfoundry/api/v1/auth.py (Pydantic body schemas, rate limiting, composite token validation)
+- src/tacticfoundry/api/v1/users.py (Pydantic body schemas, org-scoped queries)
+- src/tacticfoundry/auth/dependencies.py (database-driven RBAC, org membership enforcement, composite token lookup)
+- src/tacticfoundry/auth/service.py (HMAC-SHA256 session validation, rate limiter integration, password strength)
+- src/tacticfoundry/cli.py (no create_all(), Alembic verification, correct permission seeding)
+- src/tacticfoundry/core/config.py (SESSION_TOKEN_PEPPER, secret validation, production security checks)
+- src/tacticfoundry/core/permissions.py (database-driven runtime auth, seeding only)
+- src/tacticfoundry/db/models/session.py (selector, secret_digest, token_version, UUID FK type)
+- src/tacticfoundry/db/models/user_organization.py (UUID FK type)
+- src/tacticfoundry/db/models/user_role.py (UUID FK type)
+- src/tacticfoundry/db/models/role_permission.py (UUID FK type)
+- src/tacticfoundry/db/models/login_attempt.py (new table)
+- src/tacticfoundry/db/models/__init__.py (export LoginAttempt)
+- src/tacticfoundry/cli.py (bootstrap without create_all)
+- tests/integration/test_auth_integration.py (comprehensive security tests)
+- tests/integration/conftest.py (independent session, clean_tables autouse fixture)
+- docs/PROJECT_STATUS.md, docs/IMPLEMENTATION_LOG.md, docs/TESTING.md, docs/SECURITY.md, docs/ARCHITECTURE.md
+
+Tests executed:
+- python3 -m pytest tests/unit -v → 11 passed
+- python3 -m pytest tests/integration -v → 31 passed (real PostgreSQL)
+- Total: 42 passed
+
+Test outcomes: 42 passed, 0 failed
+
+Git commits:
+- 385adbb M3: authentication, authorization and database foundation (main)
+- 58bc2a5 M3.1: Critical security remediation (feature/m3-auth-database)
+
+Security concerns corrected:
+- CI: Missing PostgreSQL service → added with health checks
+- API: Query-string credentials → Pydantic body schemas, 422 rejection
+- Sessions: Argon2 token hashing → selector/secret + HMAC-SHA256 with pepper
+- Rate limiting: Missing → database-backed, HTTP 429
+- RBAC: Hardcoded matrix → database-driven permission lookup
+- Organization: No enforcement → membership checks, cross-org denial
+- Bootstrap: create_all() → Alembic migrations first
+- Config: Default secrets → validation, no usable defaults
+
+Remaining acceptance criteria for M3.1: ALL MET
+
+Next task: M4 — Event ingestion and normalization (after PR #1 is merged)
+

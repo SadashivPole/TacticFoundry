@@ -17,6 +17,20 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14"]
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_DB: tacticfoundry_test
+          POSTGRES_USER: tacticfoundry_test
+          POSTGRES_PASSWORD: tacticfoundry_test_password
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd "pg_isready -U tacticfoundry_test -d tacticfoundry_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - uses: actions/checkout@v4
 
@@ -31,5 +45,26 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[test]"
 
+      - name: Wait for PostgreSQL readiness
+        run: |
+          for i in $(seq 1 30); do
+            if pg_isready -h localhost -p 5432 -U tacticfoundry_test -d tacticfoundry_test; then
+              echo "PostgreSQL is ready"
+              exit 0
+            fi
+            echo "Waiting for PostgreSQL... ($i/30)"
+            sleep 2
+          done
+          echo "PostgreSQL did not become ready" >&2
+          exit 1
+
+      - name: Run database migrations
+        env:
+          DATABASE_URL: postgresql+psycopg2://tacticfoundry_test:tacticfoundry_test_password@localhost:5432/tacticfoundry_test
+        run: |
+          python -m alembic upgrade head
+
       - name: Run tests
+        env:
+          DATABASE_URL: postgresql+psycopg2://tacticfoundry_test:tacticfoundry_test_password@localhost:5432/tacticfoundry_test
         run: pytest

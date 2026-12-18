@@ -302,6 +302,7 @@ class TestOrganizationIsolation:
                 UserOrganization(user_id=user.id, organization_id=org.id)
             )
             db_session.commit()
+        db_session.rollback()
 
 
 @pytest.mark.integration
@@ -411,7 +412,7 @@ class TestRoleAssignmentSecurity:
                 UserRole(user_id=user.id, role_id=role.id, organization_id=org.id)
             )
             db_session.commit()
-
+        db_session.rollback()
 
 @pytest.mark.integration
 class TestDatabaseDrivenPermissions:

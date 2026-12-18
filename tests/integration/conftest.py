@@ -5,9 +5,12 @@ from __future__ import annotations
 from typing import Generator
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from tacticfoundry.api.app import app
+from tacticfoundry.api.deps import get_db
 from tacticfoundry.core.config import settings
 from tacticfoundry.db.base import Base
 
@@ -35,6 +38,18 @@ def db_session(db_engine) -> Generator[Session, None, None]:
     finally:
         session.rollback()
         session.close()
+
+
+@pytest.fixture
+def client(db_session: Session) -> Generator[TestClient, None, None]:
+    """Provide a FastAPI TestClient with the db_session dependency override."""
+
+    def override_get_db():
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_get_db
+    yield TestClient(app)
+    app.dependency_overrides.clear()
 
 
 @pytest.fixture(autouse=True)

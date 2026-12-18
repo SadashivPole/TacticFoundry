@@ -1,0 +1,70 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+parts/
+var/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+coverage.xml
+*.cover
+
+# Virtual environments
+venv/
+env/
+.venv/
+.env
+!.env.example
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Thumbs
+Thumbs.db
+
+# OS
+.DS_Store
+
+# Docker
+.dockerignore
+
+# Secrets and credentials - never commit these
+*.key
+*.pem
+*.crt
+secrets/
+credentials/
+*secret*
+*token*
+
+# Logs
+*.log
+logs/
+
+# Local data
+data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Temporary
+.tmp/
+*.tmp

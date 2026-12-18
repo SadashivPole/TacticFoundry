@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from typing import Annotated
+import hmac
 
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
@@ -149,12 +150,45 @@ def _validate_csrf(
         )
 
     expected_digest = compute_csrf_token_digest(csrf_token)
-    if not __import__("hmac").compare_digest(
+    if not hmac.compare_digest(
         csrf_record.token_digest, expected_digest
     ):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid CSRF token",
+        )
+
+    # Origin validation for browser-based cookie-authenticated requests
+    origin = request.headers.get("Origin")
+    referer = request.headers.get("Referer")
+    trusted_origins = settings.cors_origin_list
+
+    if origin:
+        if origin not in trusted_origins:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Untrusted origin",
+            )
+    elif referer:
+        # Referer fallback: validate the scheme+host portion
+        from urllib.parse import urlparse
+
+        try:
+            referer_origin = f"{urlparse(referer).scheme}://{urlparse(referer).netloc}"
+        except Exception:
+            referer_origin = None
+        if referer_origin is None or referer_origin not in trusted_origins:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Untrusted referer",
+            )
+    else:
+        # Missing Origin and Referer: for cookie-authenticated unsafe
+        # requests from a browser, this is suspicious. Reject to be safe.
+        # API clients using bearer tokens are exempted above.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Origin or Referer header required",
         )
 
 
@@ -223,10 +257,10 @@ def get_current_user(
     # CSRF validation for unsafe cookie-authenticated requests
     _validate_csrf(request, db, db_session)
 
-    # Clear rate limit on successful authentication
+    # Clear rate limit on successful authentication (account-specific only)
     client_host = request.client.host if request.client else None
-    identifier = f"{client_host}:{user.username}"
-    clear_rate_limit(identifier)
+    normalized_account = user.username.strip().lower()
+    clear_rate_limit(normalized_account)
 
     return user
 

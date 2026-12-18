@@ -48,6 +48,41 @@ from tacticfoundry.db.models.base import utc_now
 
 router = APIRouter(prefix="/users", tags=["users"])
 
+# Roles that can only be granted by a platform administrator
+PLATFORM_ADMIN_GRANTABLE_ROLES = frozenset({"platform_admin", "security_admin"})
+
+# Roles grantable by platform_admin or security_admin
+ADMIN_GRANTABLE_ROLES = frozenset(
+    {
+        "detection_engineer",
+        "soc_l1_analyst",
+        "soc_l2_analyst",
+        "soc_l3_analyst",
+        "threat_hunter",
+        "incident_responder",
+        "read_only_auditor",
+    }
+)
+
+
+def _current_user_has_role(
+    db: Session, user_id, role_name: str, org_id
+) -> bool:
+    """Check if a user has a specific role in the organization."""
+    role = db.query(Role).filter(Role.name == role_name).first()
+    if role is None:
+        return False
+    result = (
+        db.query(UserRole)
+        .filter(
+            UserRole.user_id == user_id,
+            UserRole.role_id == role.id,
+            UserRole.organization_id == org_id,
+        )
+        .first()
+    )
+    return result is not None
+
 
 @router.get("", status_code=status.HTTP_200_OK)
 def list_users(
@@ -93,6 +128,7 @@ def create_user(
 
     Requires user:create permission. No default password is assigned.
     The new user is NOT automatically granted any roles.
+    User, membership, and audit event are created in one transaction.
     """
     if payload is None:
         raise HTTPException(
@@ -135,22 +171,22 @@ def create_user(
         organization_id=org.id,
     )
     db.add(membership)
-    db.commit()
-    db.refresh(user)
 
-    # Audit
+    # Audit event (same transaction)
     db.add(
         AuditEvent(
             actor_id=str(current_user.id),
             action="user.create",
             target=str(user.id),
             outcome="success",
+            details=f"Organization: {org.name}",
             ip_address=None,
             user_agent=None,
             created_at=utc_now(),
         )
     )
     db.commit()
+    db.refresh(user)
 
     return {
         "id": str(user.id),
@@ -194,7 +230,7 @@ def list_user_roles(
     if membership is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="User is not a member of the organization",
+            detail="Target user is not a member of the organization",
         )
 
     user_roles = (
@@ -223,8 +259,11 @@ def assign_role(
     """Assign a role to a user in the active organization.
 
     Requires role:assign permission. Organization-scoped.
-    Prevents self-escalation to platform_admin.
-    Prevents duplicate assignments.
+    Enforces role-grant policy:
+      - platform_admin and security_admin: grantable only by platform_admin
+      - All other standard roles: grantable by platform_admin or security_admin
+    Prevents self-escalation, indirect escalation, cross-organization
+    assignment, and duplicate assignment.
     Transactional with audit event.
     """
     if payload is None:
@@ -272,37 +311,41 @@ def assign_role(
             detail="Role not found",
         )
 
-    # Prevent self-escalation to platform_admin (UUID comparison)
-    if (
-        role_name == "platform_admin"
-        and str(current_user.id) == str(user_id)
-    ):
+    # Prevent self-assignment (self-escalation)
+    if str(current_user.id) == str(user_id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Cannot assign platform_admin to yourself",
+            detail="Cannot assign roles to yourself",
         )
 
-    # Only platform administrators may grant platform_admin
-    if role_name == "platform_admin":
-        current_user_permissions = _get_current_user_permissions(db, current_user, org.id)
-        if "user:create" not in current_user_permissions:
-            # Only platform_admin can grant platform_admin
-            pass  # Will be denied below by role hierarchy check
-        # Check if current user has platform_admin role
-        current_user_platform_admin = (
-            db.query(UserRole)
-            .filter(
-                UserRole.user_id == current_user.id,
-                UserRole.role_id == role.id,
-                UserRole.organization_id == org.id,
-            )
-            .first()
-        )
-        if not current_user_platform_admin:
+    # Role-grant policy enforcement
+    current_user_is_platform_admin = _current_user_has_role(
+        db, current_user.id, "platform_admin", org.id
+    )
+    current_user_is_security_admin = _current_user_has_role(
+        db, current_user.id, "security_admin", org.id
+    )
+
+    if role_name in PLATFORM_ADMIN_GRANTABLE_ROLES:
+        # Only platform administrators may grant platform_admin or security_admin
+        if not current_user_is_platform_admin:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only platform administrators may grant platform_admin",
+                detail=f"Only platform administrators may grant {role_name}",
             )
+    elif role_name in ADMIN_GRANTABLE_ROLES:
+        # Grantable by platform_admin or security_admin
+        if not (current_user_is_platform_admin or current_user_is_security_admin):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Only administrators may grant {role_name}",
+            )
+    else:
+        # Unknown or non-standard role — deny by default
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Role {role_name} is not assignable",
+        )
 
     # Prevent duplicate assignment (database uniqueness constraint also enforces)
     existing = (
@@ -320,23 +363,37 @@ def assign_role(
             detail="Role already assigned to user",
         )
 
-    # Create role assignment transactionally
+    # Capture previous assignments for audit
+    previous_roles = [
+        str(ur.role_id)
+        for ur in db.query(UserRole)
+        .filter(
+            UserRole.user_id == user_id,
+            UserRole.organization_id == org.id,
+        )
+        .all()
+    ]
+
+    # Create role assignment transactionally (same transaction as audit)
     user_role = UserRole(
         user_id=user_id,
         role_id=role.id,
         organization_id=org.id,
     )
     db.add(user_role)
-    db.commit()
 
-    # Audit
+    # Audit record within same transaction
     db.add(
         AuditEvent(
             actor_id=str(current_user.id),
             action="role.assign",
             target=str(user_id),
             outcome="success",
-            details=f"Role: {role_name}",
+            details=(
+                f"Role: {role_name}; "
+                f"Organization: {org.name}; "
+                f"Previous roles: {','.join(previous_roles) or 'none'}"
+            ),
             ip_address=None,
             user_agent=None,
             created_at=utc_now(),
@@ -345,13 +402,6 @@ def assign_role(
     db.commit()
 
     return {"status": "ok", "user_id": user_id, "role": role_name}
-
-
-def _get_current_user_permissions(db: Session, user: User, org_id) -> set[str]:
-    """Helper to get current user's permissions for role assignment checks."""
-    from tacticfoundry.auth.dependencies import get_db_user_permissions
-
-    return get_db_user_permissions(db, str(user.id), str(org_id))
 
 
 @router.get("/permissions", status_code=status.HTTP_200_OK)

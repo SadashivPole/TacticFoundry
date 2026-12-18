@@ -78,6 +78,10 @@ class Settings(BaseSettings):
         default="change-me-in-production",
         description="Secret key for CSRF token signing",
     )
+    rate_limit_key: str = Field(
+        default="change-me-in-production",
+        description="Dedicated secret key for rate-limit bucket hashing",
+    )
 
     # Rate limiting
     login_rate_limit_attempts: int = Field(
@@ -185,6 +189,8 @@ class Settings(BaseSettings):
                 )
             if "change-me" in (self.csrf_secret_key or ""):
                 raise ValueError("CSRF_SECRET_KEY must not use default in production")
+            if "change-me" in (self.rate_limit_key or ""):
+                raise ValueError("RATE_LIMIT_KEY must not use default in production")
         return self
 
     @property

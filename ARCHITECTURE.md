@@ -33,7 +33,7 @@ K Threat Intelligence — planned
 L AI-Assisted Investigation — planned  
 M SOC Analytics & Reporting — planned  
 
-## Implemented foundation (M3 + M3.1 + M3.2)
+## Implemented foundation (M3 + M3.1 + M3.2 + M3.2.1)
 
 ### Database (PostgreSQL + SQLAlchemy 2.x + Alembic)
 
@@ -78,7 +78,8 @@ Tables:
 - Reconciliation process removes excessive permissions from system roles
 - Organization membership enforced on all authenticated requests
 - Self-escalation to platform_admin prevented
-- Only platform administrators may grant platform_admin
+- Only platform administrators may grant platform_admin or security_admin
+- Role-grant policy enforced in the same transaction as the assignment
 
 ### CSRF protection
 
@@ -86,6 +87,9 @@ Tables:
 - Per-session CSRF token stored as HMAC-SHA256 digest
 - Required in X-CSRF-Token header for POST/PUT/PATCH/DELETE cookie-authenticated requests
 - Bearer-token authentication exempt
+- Origin validated against configured trusted frontend origins
+- Referer used as fallback when Origin is missing
+- Missing Origin and Referer → 403 Forbidden
 - Constant-time digest comparison
 
 ### Security boundaries

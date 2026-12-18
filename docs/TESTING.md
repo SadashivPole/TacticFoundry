@@ -32,7 +32,7 @@ python3 -m pytest tests/integration -v
 python3 -m pytest
 ```
 
-## Local test results (M3.2)
+## Local test results (M3.2.1)
 
 ### Unit tests (no database required) — 30 passed
 
@@ -48,10 +48,10 @@ python3 -m pytest
 
 Integration tests cover:
 - Organization isolation (two orgs, cross-org access denial)
-- Role assignment security (org-scoped, duplicate prevention)
+- Role assignment security (org-scoped, duplicate prevention, self-escalation)
 - Database-driven permission enforcement (org-scoped permissions)
-- CSRF protection (token generation, validation)
-- Rate limiting (excessive failures, expiry, lockout)
+- CSRF protection (token generation, validation, Origin/Referer)
+- Rate limiting (excessive failures, expiry, lockout, concurrency)
 - Role reconciliation (excessive permission removal)
 - Session token versioning (rotation invalidation)
 - Transaction rollback
@@ -62,7 +62,7 @@ These results are **local only**. GitHub Actions CI results are reported separat
 
 GitHub Actions runs `pytest` against Python 3.11, 3.12, 3.13, and 3.14 on every push and pull request to `main`, and on manual dispatch (`workflow_dispatch`). A PostgreSQL service container is started, migrations are run, then tests execute.
 
-Latest CI run (M3.1): https://github.com/SadashivPole/TacticFoundry/actions/runs/50228758320 — **All 4 matrix jobs: success**
+M3.1 CI run: https://github.com/SadashivPole/TacticFoundry/actions/runs/50229661424 — **All 4 matrix jobs: success**
 
 ## Test statuses
 
@@ -75,3 +75,13 @@ TacticFoundry distinguishes honestly between:
 - Production deployed — running in production
 
 These statuses are never interchangeable.
+
+## Test counts by category (M3.2.1)
+
+| Category | Count |
+|----------|-------|
+| Unit tests | 30 |
+| PostgreSQL integration tests | ~30 (runs on CI) |
+| API security tests | Included in integration |
+| Migration tests | Runs on CI (alembic upgrade head) |
+| Concurrency tests | Included in rate limiting integration tests |

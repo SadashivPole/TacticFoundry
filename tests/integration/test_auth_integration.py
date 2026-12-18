@@ -684,3 +684,638 @@ class TestTransactionRollback:
             .first()
         )
         assert m is not None
+
+
+# ============================================================================
+# Rate limiting concurrency tests (Task 2)
+# ============================================================================
+
+@pytest.mark.integration
+class TestRateLimitingConcurrency:
+    """Concurrency tests for rate limiting with separate IP and account buckets."""
+
+    def test_ip_attacking_multiple_usernames(self, db_session):
+        """One IP attacking multiple usernames — IP bucket should block."""
+        from tacticfoundry.auth.rate_limiter import (
+            clear_rate_limit,
+            is_rate_limited,
+            record_failed_login,
+        )
+
+        ip = "10.0.0.99"
+        clear_rate_limit("user1")
+        clear_rate_limit("user2")
+        clear_rate_limit("user3")
+
+        # Same IP attacks 3 different usernames
+        for username in ["user1", "user2", "user3"]:
+            for _ in range(settings.login_rate_limit_attempts):
+                record_failed_login(ip, username)
+
+        # IP bucket should now be blocked
+        assert is_rate_limited(ip, "anyuser") is True
+
+    def test_multiple_ips_attacking_one_username(self, db_session):
+        """Multiple IPs attacking one username — account bucket should block."""
+        from tacticfoundry.auth.rate_limiter import (
+            clear_rate_limit,
+            is_rate_limited,
+            record_failed_login,
+        )
+
+        username = "targetuser"
+        clear_rate_limit(username)
+
+        # 3 different IPs attack the same username
+        for ip in ["10.0.0.1", "10.0.0.2", "10.0.0.3"]:
+            for _ in range(settings.login_rate_limit_attempts):
+                record_failed_login(ip, username)
+
+        # Account bucket should now be blocked
+        assert is_rate_limited("10.0.0.99", username) is True
+
+    def test_ip_account_combination_limit(self, db_session):
+        """One IP/account combination exceeding its limit."""
+        from tacticfoundry.auth.rate_limiter import (
+            clear_rate_limit,
+            is_rate_limited,
+            record_failed_login,
+        )
+
+        ip = "10.0.0.50"
+        username = "combo_user"
+        clear_rate_limit(username)
+
+        # Exceed limit for this IP+account combo
+        for _ in range(settings.login_rate_limit_attempts):
+            record_failed_login(ip, username)
+
+        # Should be blocked for this IP+account
+        assert is_rate_limited(ip, username) is True
+
+    def test_rate_limit_expired_bucket(self, db_session):
+        """Expired bucket no longer blocks."""
+        from tacticfoundry.auth.rate_limiter import (
+            clear_rate_limit,
+            is_rate_limited,
+            record_failed_login,
+        )
+
+        ip = "10.0.0.60"
+        username = "expire_user"
+        clear_rate_limit(username)
+
+        # Record just under the limit
+        for _ in range(settings.login_rate_limit_attempts - 1):
+            record_failed_login(ip, username)
+
+        # Should NOT be blocked yet
+        assert is_rate_limited(ip, username) is False
+
+    def test_successful_login_clears_account_bucket(self, db_session):
+        """Successful login clears account bucket but not unrelated IP bucket."""
+        from tacticfoundry.auth.rate_limiter import (
+            clear_rate_limit,
+            is_rate_limited,
+            record_failed_login,
+        )
+
+        ip = "10.0.0.70"
+        username = "clear_user"
+        clear_rate_limit(username)
+
+        # Record failures
+        for _ in range(settings.login_rate_limit_attempts):
+            record_failed_login(ip, username)
+
+        assert is_rate_limited(ip, username) is True
+
+        # Clear account bucket (simulating successful login)
+        clear_rate_limit(username)
+
+        # Account bucket should be cleared
+        assert is_rate_limited(ip, username) is False
+
+
+# ============================================================================
+# CSRF and Origin validation tests (Task 3)
+# ============================================================================
+
+@pytest.mark.integration
+class TestCSRFAndOrigin:
+    """Tests for CSRF token and Origin validation."""
+
+    def _make_user_and_session(self, db_session, username_suffix):
+        """Helper to create org, user, session, and return (token, org_id)."""
+        from tacticfoundry.auth.service import create_session
+        from tacticfoundry.db.models import Organization, User, UserOrganization
+
+        org = Organization(name=f"csrf-org-{username_suffix}", display_name=f"CSRF Org {username_suffix}")
+        db_session.add(org)
+        db_session.commit()
+
+        user = User(
+            username=f"csrfuser{username_suffix}",
+            email=f"csrf{username_suffix}@example.com",
+            password_hash=hash_password("Pass1234"),
+            is_active=True,
+        )
+        db_session.add(user)
+        db_session.commit()
+        db_session.add(UserOrganization(user_id=user.id, organization_id=org.id))
+        db_session.commit()
+
+        _, token = create_session(db_session, user, ttl_seconds=3600)
+        return token, str(org.id)
+
+    def test_csrf_valid_token_valid_origin(self, client, db_session):
+        """Valid CSRF token with valid origin passes."""
+        from tacticfoundry.auth.service import create_csrf_token
+        from tacticfoundry.db.models import Session as DBSession
+
+        token, _ = self._make_user_and_session(db_session, "a")
+        selector = token.split(":")[0]
+        db_session_obj = (
+            db_session.query(DBSession)
+            .filter(DBSession.selector == selector)
+            .first()
+        )
+        csrf_raw = create_csrf_token(db_session, db_session_obj)
+        client.cookies.set(settings.session_cookie_name, token)
+
+        resp = client.post(
+            "/api/v1/auth/password/change",
+            json={
+                "current_password": "Pass1234",
+                "new_password": "NewPass1234",
+            },
+            headers={
+                "X-CSRF-Token": csrf_raw,
+                "Origin": "http://localhost:3000",
+            },
+        )
+        assert resp.status_code == 200
+
+    def test_csrf_missing_token(self, client, db_session):
+        """Missing CSRF token returns 403."""
+        from tacticfoundry.auth.service import create_session
+        from tacticfoundry.db.models import Organization, User, UserOrganization
+
+        org = Organization(name="csrf-org-b", display_name="CSRF Org B")
+        db_session.add(org)
+        db_session.commit()
+
+        user = User(
+            username="csrfuserb",
+            email="csrf2@example.com",
+            password_hash=hash_password("Pass1234"),
+            is_active=True,
+        )
+        db_session.add(user)
+        db_session.commit()
+        db_session.add(UserOrganization(user_id=user.id, organization_id=org.id))
+        db_session.commit()
+
+        _, token = create_session(db_session, user, ttl_seconds=3600)
+        client.cookies.set(settings.session_cookie_name, token)
+
+        resp = client.post(
+            "/api/v1/auth/password/change",
+            json={
+                "current_password": "Pass1234",
+                "new_password": "NewPass1234",
+            },
+            headers={"Origin": "http://localhost:3000"},
+        )
+        assert resp.status_code == 403
+
+    def test_csrf_invalid_origin(self, client, db_session):
+        """Invalid origin returns 403 even with valid CSRF token."""
+        from tacticfoundry.auth.service import create_session, create_csrf_token
+        from tacticfoundry.db.models import Organization, User, UserOrganization, Session as DBSession
+
+        org = Organization(name="csrf-org-c", display_name="CSRF Org C")
+        db_session.add(org)
+        db_session.commit()
+
+        user = User(
+            username="csrfuserc",
+            email="csrf3@example.com",
+            password_hash=hash_password("Pass1234"),
+            is_active=True,
+        )
+        db_session.add(user)
+        db_session.commit()
+        db_session.add(UserOrganization(user_id=user.id, organization_id=org.id))
+        db_session.commit()
+
+        _, token = create_session(db_session, user, ttl_seconds=3600)
+        selector = token.split(":")[0]
+        db_session_obj = (
+            db_session.query(DBSession)
+            .filter(DBSession.selector == selector)
+            .first()
+        )
+        csrf_raw = create_csrf_token(db_session, db_session_obj)
+        client.cookies.set(settings.session_cookie_name, token)
+
+        resp = client.post(
+            "/api/v1/auth/password/change",
+            json={
+                "current_password": "Pass1234",
+                "new_password": "NewPass1234",
+            },
+            headers={
+                "X-CSRF-Token": csrf_raw,
+                "Origin": "http://evil.example.com",
+            },
+        )
+        assert resp.status_code == 403
+
+    def test_csrf_referer_fallback(self, client, db_session):
+        """Referer header used as fallback when Origin is missing."""
+        from tacticfoundry.auth.service import create_session, create_csrf_token
+        from tacticfoundry.db.models import Organization, User, UserOrganization, Session as DBSession
+
+        org = Organization(name="csrf-org-d", display_name="CSRF Org D")
+        db_session.add(org)
+        db_session.commit()
+
+        user = User(
+            username="csrfuserd",
+            email="csrf4@example.com",
+            password_hash=hash_password("Pass1234"),
+            is_active=True,
+        )
+        db_session.add(user)
+        db_session.commit()
+        db_session.add(UserOrganization(user_id=user.id, organization_id=org.id))
+        db_session.commit()
+
+        _, token = create_session(db_session, user, ttl_seconds=3600)
+        selector = token.split(":")[0]
+        db_session_obj = (
+            db_session.query(DBSession)
+            .filter(DBSession.selector == selector)
+            .first()
+        )
+        csrf_raw = create_csrf_token(db_session, db_session_obj)
+        client.cookies.set(settings.session_cookie_name, token)
+
+        resp = client.post(
+            "/api/v1/auth/password/change",
+            json={
+                "current_password": "Pass1234",
+                "new_password": "NewPass1234",
+            },
+            headers={
+                "X-CSRF-Token": csrf_raw,
+                "Referer": "http://localhost:3000/",
+            },
+        )
+        assert resp.status_code == 200
+
+    def test_csrf_missing_origin_and_referer(self, client, db_session):
+        """Missing Origin and Referer returns 403."""
+        from tacticfoundry.auth.service import create_session, create_csrf_token
+        from tacticfoundry.db.models import Organization, User, UserOrganization, Session as DBSession
+
+        org = Organization(name="csrf-org-e", display_name="CSRF Org E")
+        db_session.add(org)
+        db_session.commit()
+
+        user = User(
+            username="csrfusere",
+            email="csrf5@example.com",
+            password_hash=hash_password("Pass1234"),
+            is_active=True,
+        )
+        db_session.add(user)
+        db_session.commit()
+        db_session.add(UserOrganization(user_id=user.id, organization_id=org.id))
+        db_session.commit()
+
+        _, token = create_session(db_session, user, ttl_seconds=3600)
+        selector = token.split(":")[0]
+        db_session_obj = (
+            db_session.query(DBSession)
+            .filter(DBSession.selector == selector)
+            .first()
+        )
+        csrf_raw = create_csrf_token(db_session, db_session_obj)
+        client.cookies.set(settings.session_cookie_name, token)
+
+        resp = client.post(
+            "/api/v1/auth/password/change",
+            json={
+                "current_password": "Pass1234",
+                "new_password": "NewPass1234",
+            },
+            headers={"X-CSRF-Token": csrf_raw},
+        )
+        assert resp.status_code == 403
+
+
+# ============================================================================
+# Privileged role assignment tests (Task 4)
+# ============================================================================
+
+@pytest.mark.integration
+class TestPrivilegedRoleAssignment:
+    """Tests for role-grant policy enforcement."""
+
+    def test_platform_admin_grants_security_admin(self, client, db_session):
+        """Platform admin can grant security_admin."""
+        from tacticfoundry.core.permissions import PERMISSIONS
+        from tacticfoundry.db.models import (
+            Organization, Role, Permission, RolePermission,
+            User, UserOrganization, UserRole,
+        )
+        from tacticfoundry.auth.service import create_session
+
+        org = Organization(name="priv-org", display_name="Priv Org")
+        db_session.add(org)
+        db_session.commit()
+
+        admin = User(
+            username="admin",
+            email="admin@example.com",
+            password_hash=hash_password("AdminPass1234"),
+            is_active=True,
+            is_superuser=True,
+        )
+        db_session.add(admin)
+        db_session.commit()
+
+        db_session.add(UserOrganization(user_id=admin.id, organization_id=org.id))
+        db_session.commit()
+
+        admin_role = Role(name="platform_admin", description="Admin", is_system=True)
+        db_session.add(admin_role)
+        db_session.commit()
+
+        # Seed all permissions
+        for perm_name, perm_desc in PERMISSIONS.items():
+            resource, action = perm_name.split(":", 1)
+            perm = (
+                db_session.query(Permission)
+                .filter(Permission.name == perm_name)
+                .first()
+            )
+            if not perm:
+                perm = Permission(name=perm_name, resource=resource, action=action, description=perm_desc)
+                db_session.add(perm)
+                db_session.commit()
+                db_session.refresh(perm)
+            rp = RolePermission(role_id=admin_role.id, permission_id=perm.id)
+            db_session.add(rp)
+        db_session.commit()
+
+        db_session.add(UserRole(user_id=admin.id, role_id=admin_role.id, organization_id=org.id))
+        db_session.commit()
+
+        target = User(
+            username="target",
+            email="target@example.com",
+            password_hash=hash_password("Pass1234"),
+            is_active=True,
+        )
+        db_session.add(target)
+        db_session.commit()
+        db_session.add(UserOrganization(user_id=target.id, organization_id=org.id))
+        db_session.commit()
+
+        sec_role = Role(name="security_admin", description="Sec Admin", is_system=True)
+        db_session.add(sec_role)
+        db_session.commit()
+
+        _, token = create_session(db_session, admin, ttl_seconds=3600)
+        client.cookies.set(settings.session_cookie_name, token)
+
+        # Create valid CSRF token
+        from tacticfoundry.auth.service import create_csrf_token
+        from tacticfoundry.db.models import Session as DBSession
+        selector = token.split(":")[0]
+        db_session_obj = (
+            db_session.query(DBSession)
+            .filter(DBSession.selector == selector)
+            .first()
+        )
+        csrf_raw = create_csrf_token(db_session, db_session_obj)
+
+        resp = client.post(
+            f"/api/v1/users/{target.id}/roles",
+            json={"role_name": "security_admin"},
+            headers={
+                "X-CSRF-Token": csrf_raw,
+                "Origin": "http://localhost:3000",
+            },
+        )
+        assert resp.status_code == 200
+
+    def test_non_admin_cannot_grant_security_admin(self, client, db_session):
+        """Non-admin user cannot grant security_admin role."""
+        from tacticfoundry.core.permissions import PERMISSIONS
+        from tacticfoundry.db.models import (
+            Organization, Role, Permission, RolePermission,
+            User, UserOrganization, UserRole,
+        )
+        from tacticfoundry.auth.service import create_session
+
+        org = Organization(name="priv-org2", display_name="Priv Org 2")
+        db_session.add(org)
+        db_session.commit()
+
+        analyst = User(
+            username="analyst",
+            email="analyst@example.com",
+            password_hash=hash_password("Pass1234"),
+            is_active=True,
+        )
+        db_session.add(analyst)
+        db_session.commit()
+
+        db_session.add(UserOrganization(user_id=analyst.id, organization_id=org.id))
+        db_session.commit()
+
+        analyst_role = Role(name="soc_l1_analyst", description="L1", is_system=False)
+        db_session.add(analyst_role)
+        db_session.commit()
+
+        # Seed permissions for soc_l1_analyst
+        for perm_name in ["alert:read", "alert:update", "incident:read", "incident:create", "playbook:read", "ti:read"]:
+            resource, action = perm_name.split(":", 1)
+            perm = (
+                db_session.query(Permission)
+                .filter(Permission.name == perm_name)
+                .first()
+            )
+            if not perm:
+                perm = Permission(name=perm_name, resource=resource, action=action, description=perm_desc if False else "desc")
+                db_session.add(perm)
+                db_session.commit()
+                db_session.refresh(perm)
+            rp = RolePermission(role_id=analyst_role.id, permission_id=perm.id)
+            db_session.add(rp)
+        db_session.commit()
+
+        db_session.add(UserRole(user_id=analyst.id, role_id=analyst_role.id, organization_id=org.id))
+        db_session.commit()
+
+        target = User(
+            username="target2",
+            email="target2@example.com",
+            password_hash=hash_password("Pass1234"),
+            is_active=True,
+        )
+        db_session.add(target)
+        db_session.commit()
+        db_session.add(UserOrganization(user_id=target.id, organization_id=org.id))
+        db_session.commit()
+
+        sec_role = Role(name="security_admin", description="Sec Admin", is_system=True)
+        db_session.add(sec_role)
+        db_session.commit()
+
+        _, token = create_session(db_session, analyst, ttl_seconds=3600)
+        client.cookies.set(settings.session_cookie_name, token)
+
+        # Create valid CSRF token
+        from tacticfoundry.auth.service import create_csrf_token
+        from tacticfoundry.db.models import Session as DBSession
+        selector = token.split(":")[0]
+        db_session_obj = (
+            db_session.query(DBSession)
+            .filter(DBSession.selector == selector)
+            .first()
+        )
+        csrf_raw = create_csrf_token(db_session, db_session_obj)
+
+        resp = client.post(
+            f"/api/v1/users/{target.id}/roles",
+            json={"role_name": "security_admin"},
+            headers={
+                "X-CSRF-Token": csrf_raw,
+                "Origin": "http://localhost:3000",
+            },
+        )
+        assert resp.status_code == 403
+
+    def test_self_assignment_rejected(self, client, db_session):
+        """Self-assignment of any role is rejected."""
+        from tacticfoundry.core.permissions import PERMISSIONS
+        from tacticfoundry.db.models import (
+            Organization, Role, Permission, RolePermission,
+            User, UserOrganization, UserRole,
+        )
+        from tacticfoundry.auth.service import create_session
+
+        org = Organization(name="self-org", display_name="Self Org")
+        db_session.add(org)
+        db_session.commit()
+
+        admin = User(
+            username="selfadmin",
+            email="selfadmin@example.com",
+            password_hash=hash_password("AdminPass1234"),
+            is_active=True,
+            is_superuser=True,
+        )
+        db_session.add(admin)
+        db_session.commit()
+
+        db_session.add(UserOrganization(user_id=admin.id, organization_id=org.id))
+        db_session.commit()
+
+        admin_role = Role(name="platform_admin", description="Admin", is_system=True)
+        db_session.add(admin_role)
+        db_session.commit()
+
+        for perm_name, perm_desc in PERMISSIONS.items():
+            resource, action = perm_name.split(":", 1)
+            perm = (
+                db_session.query(Permission)
+                .filter(Permission.name == perm_name)
+                .first()
+            )
+            if not perm:
+                perm = Permission(name=perm_name, resource=resource, action=action, description=perm_desc)
+                db_session.add(perm)
+                db_session.commit()
+                db_session.refresh(perm)
+            rp = RolePermission(role_id=admin_role.id, permission_id=perm.id)
+            db_session.add(rp)
+        db_session.commit()
+
+        db_session.add(UserRole(user_id=admin.id, role_id=admin_role.id, organization_id=org.id))
+        db_session.commit()
+
+        _, token = create_session(db_session, admin, ttl_seconds=3600)
+        client.cookies.set(settings.session_cookie_name, token)
+
+        # Create valid CSRF token
+        from tacticfoundry.auth.service import create_csrf_token
+        from tacticfoundry.db.models import Session as DBSession
+        selector = token.split(":")[0]
+        db_session_obj = (
+            db_session.query(DBSession)
+            .filter(DBSession.selector == selector)
+            .first()
+        )
+        csrf_raw = create_csrf_token(db_session, db_session_obj)
+
+        # Try to assign platform_admin to self
+        resp = client.post(
+            f"/api/v1/users/{admin.id}/roles",
+            json={"role_name": "platform_admin"},
+            headers={
+                "X-CSRF-Token": csrf_raw,
+                "Origin": "http://localhost:3000",
+            },
+        )
+        assert resp.status_code == 403
+
+
+# ============================================================================
+# Transactional integrity tests (Task 5)
+# ============================================================================
+
+@pytest.mark.integration
+class TestTransactionalIntegrity:
+    """Tests for transaction rollback on failure."""
+
+    def test_user_creation_rollback(self, db_session):
+        """User creation rolls back completely on error."""
+        from tacticfoundry.db.models import Organization, User, UserOrganization
+
+        org = Organization(name="rollback-org", display_name="Rollback Org")
+        db_session.add(org)
+        db_session.commit()
+
+        # Create user and membership in one transaction
+        user = User(
+            username="rollbackuser",
+            email="rb@example.com",
+            password_hash=hash_password("Pass1234"),
+            is_active=True,
+        )
+        db_session.add(user)
+        db_session.flush()
+
+        membership = UserOrganization(user_id=user.id, organization_id=org.id)
+        db_session.add(membership)
+
+        # Simulate error — rollback
+        db_session.rollback()
+
+        # User should not exist
+        found = db_session.query(User).filter(User.username == "rollbackuser").first()
+        assert found is None
+
+        # Membership should not exist
+        m = (
+            db_session.query(UserOrganization)
+            .filter(UserOrganization.user_id == user.id)
+            .first()
+        )
+        assert m is None

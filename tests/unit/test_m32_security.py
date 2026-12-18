@@ -77,12 +77,12 @@ def test_compute_csrf_token_digest_deterministic() -> None:
 
 
 def test_hash_identifier_deterministic() -> None:
-    assert _hash_identifier("ip:user") == _hash_identifier("ip:user")
-    assert len(_hash_identifier("ip:user")) == 64
+    assert _hash_identifier(settings.rate_limit_key, "ip:user") == _hash_identifier(settings.rate_limit_key, "ip:user")
+    assert len(_hash_identifier(settings.rate_limit_key, "ip:user")) == 64
 
 
 def test_hash_identifier_different_inputs() -> None:
-    assert _hash_identifier("ip1:user1") != _hash_identifier("ip1:user2")
+    assert _hash_identifier(settings.rate_limit_key, "ip1:user1") != _hash_identifier(settings.rate_limit_key, "ip1:user2")
 
 
 def test_bucket_key_format() -> None:

@@ -45,7 +45,6 @@ from tacticfoundry.auth.dependencies import (
     require_permission,
 )
 from tacticfoundry.auth.rate_limiter import (
-    BUCKET_TYPE_IP_ACCOUNT,
     cleanup_expired_buckets,
     is_rate_limited,
     record_failed_login,
@@ -127,9 +126,10 @@ def login(
     user_agent = request.headers.get("user-agent")
 
     # Rate limiting: check before any authentication work
-    identifier = f"{client_host}:{credentials.username}"
-    if is_rate_limited(identifier, BUCKET_TYPE_IP_ACCOUNT):
-        blocked_until = record_failed_login(identifier, BUCKET_TYPE_IP_ACCOUNT)
+    # Use separate IP and account identifiers for independent bucket tracking
+    normalized_account = credentials.username.strip().lower()
+    if is_rate_limited(client_host, normalized_account):
+        blocked_until = record_failed_login(client_host, normalized_account)
         retry_after = None
         if blocked_until:
             retry_after = int((blocked_until - datetime.now(timezone.utc)).total_seconds())
@@ -160,7 +160,7 @@ def login(
         user_agent=user_agent,
     )
     if user is None:
-        record_failed_login(identifier, BUCKET_TYPE_IP_ACCOUNT)
+        record_failed_login(client_host, normalized_account)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password",
@@ -176,10 +176,8 @@ def login(
     # Create CSRF token bound to this session
     csrf_token = create_csrf_token(db, db_session)
 
-    # Clear rate limit on successful authentication
-    from tacticfoundry.auth.rate_limiter import clear_rate_limit
-
-    clear_rate_limit(identifier)
+    # Clear rate limit on successful authentication (account-specific only)
+    clear_rate_limit(normalized_account)
 
     _set_session_cookie(response, raw_token)
 

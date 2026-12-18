@@ -53,6 +53,26 @@ def client(db_session: Session) -> Generator[TestClient, None, None]:
 
 
 @pytest.fixture(autouse=True)
+def clean_rate_limiters():
+    """Clear all rate limiter data before each test for isolation.
+
+    Rate limiter functions use SessionLocal() which commits independently
+    of db_session, so rate limiter data persists across tests. This fixture
+    ensures each test starts with a clean rate limiter state.
+    """
+    from tacticfoundry.db.models import RateLimitBucket
+    db = SessionLocal()
+    try:
+        db.query(RateLimitBucket).delete()
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@pytest.fixture(autouse=True)
 def clean_tables(db_session: Session):
     """Delete all rows from all tables after each test for isolation."""
     yield

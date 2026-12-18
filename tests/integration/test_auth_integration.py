@@ -885,7 +885,7 @@ class TestCSRFAndOrigin:
         from tacticfoundry.auth.service import create_session
         from tacticfoundry.db.models import Organization, User, UserOrganization
 
-        org = Organization(name="csrf-org-b", display_name="CSRF Org B")
+        org = Organization(name="default", display_name="CSRF Org B")
         db_session.add(org)
         db_session.commit()
 
@@ -918,7 +918,7 @@ class TestCSRFAndOrigin:
         from tacticfoundry.auth.service import create_session, create_csrf_token
         from tacticfoundry.db.models import Organization, User, UserOrganization, Session as DBSession
 
-        org = Organization(name="csrf-org-c", display_name="CSRF Org C")
+        org = Organization(name="default", display_name="CSRF Org C")
         db_session.add(org)
         db_session.commit()
 
@@ -961,7 +961,7 @@ class TestCSRFAndOrigin:
         from tacticfoundry.auth.service import create_session, create_csrf_token
         from tacticfoundry.db.models import Organization, User, UserOrganization, Session as DBSession
 
-        org = Organization(name="csrf-org-d", display_name="CSRF Org D")
+        org = Organization(name="default", display_name="CSRF Org D")
         db_session.add(org)
         db_session.commit()
 
@@ -1004,7 +1004,7 @@ class TestCSRFAndOrigin:
         from tacticfoundry.auth.service import create_session, create_csrf_token
         from tacticfoundry.db.models import Organization, User, UserOrganization, Session as DBSession
 
-        org = Organization(name="csrf-org-e", display_name="CSRF Org E")
+        org = Organization(name="default", display_name="CSRF Org E")
         db_session.add(org)
         db_session.commit()
 

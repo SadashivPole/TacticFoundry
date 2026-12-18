@@ -16,27 +16,41 @@
 # Install with test dependencies
 python3 -m pip install -e ".[test]"
 
+# Start PostgreSQL (required for integration tests)
+docker compose up -d
+
+# Run database migrations
+python3 -m alembic upgrade head
+
 # Run all tests
 python3 -m pytest
 
 # Run unit tests only
 python3 -m pytest tests/unit -v
 
-# Run integration tests only (requires PostgreSQL test service)
+# Run integration tests only (requires PostgreSQL)
 python3 -m pytest tests/integration -v
 ```
 
-## Local test results (M2.1)
+## Local test results (M3.1)
 
-- `tests/unit/test_smoke.py::test_version_is_set` — passed
-- `tests/unit/test_smoke.py::test_cli_runs` — passed
-- Total: 2 passed
+All 42 tests pass against real PostgreSQL:
+
+| File | Tests | Status |
+|------|-------|--------|
+| tests/unit/test_smoke.py | 2 | passed |
+| tests/unit/test_auth_hashing.py | 4 | passed |
+| tests/unit/test_rbac.py | 5 | passed |
+| tests/integration/test_auth_integration.py | 31 | passed |
+| **Total** | **42** | **passed** |
 
 These results are **local only**. GitHub Actions CI results are reported separately on the GitHub repository's Actions tab.
 
 ## CI test matrix
 
-GitHub Actions runs `pytest` against Python 3.11, 3.12, 3.13, and 3.14 on every push and pull request to `main`, and on manual dispatch (`workflow_dispatch`).
+GitHub Actions runs `pytest` against Python 3.11, 3.12, 3.13, and 3.14 on every push and pull request to `main`, and on manual dispatch (`workflow_dispatch`). A PostgreSQL service container is started, migrations are run, then tests execute.
+
+Latest CI run: https://github.com/SadashivPole/TacticFoundry/actions/runs/50228758320 — **All 4 matrix jobs: success**
 
 ## Test statuses
 

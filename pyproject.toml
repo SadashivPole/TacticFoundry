@@ -3,7 +3,7 @@ name = "tacticfoundry"
 version = "0.1.0"
 description = "Open-source Detection Engineering, SIEM Integration and Security Response Playbook Platform"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = { text = "Apache-2.0" }
 authors = [
     { name = "Sadashiv Pole", email = "sadashivpole1@gmail.com" }
@@ -26,4 +26,9 @@ addopts = "-q --strict-markers"
 markers = [
     "unit: unit tests",
     "integration: integration tests",
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest>=8.0",
 ]

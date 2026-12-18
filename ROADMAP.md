@@ -5,8 +5,9 @@ Milestones (M0–M21) with measurable acceptance criteria. Status is updated in 
 | Milestone | Focus | Target |
 |-----------|-------|--------|
 | M0 | Environment and GitHub audit | Complete |
-| M1 | Product specification and architecture | In progress |
+| M1 | Product specification and architecture | Complete |
 | M2 | Repository initialization and development foundation | Complete |
+| M2.1 | Foundation hardening (CI location, test deps, Python 3.11+, CI security, docs) | Complete |
 | M3 | Authentication, permissions and database | Planned |
 | M4 | Event ingestion and normalization | Planned |
 | M5 | Detection rule management | Planned |

@@ -55,8 +55,8 @@ python -m venv .venv
 source .venv/bin/activate   # Linux/macOS
 # .venv\Scripts\activate    # Windows
 
-# Install in editable mode
-pip install -e .
+# Install in editable mode with test dependencies
+pip install -e ".[test]"
 
 # Run tests
 pytest

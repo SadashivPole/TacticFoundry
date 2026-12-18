@@ -841,8 +841,11 @@ class TestCSRFAndOrigin:
 
     def test_csrf_valid_token_valid_origin(self, client, db_session):
         """Valid CSRF token with valid origin passes."""
-        from tacticfoundry.auth.service import create_csrf_token
-        from tacticfoundry.db.models import Session as DBSession
+        from tacticfoundry.auth.service import create_session
+        from tacticfoundry.db.models import CsrfToken, Session as DBSession
+        from tacticfoundry.auth.service import compute_csrf_token_digest
+        from tacticfoundry.core.config import settings
+        from datetime import datetime, timedelta, timezone
 
         token, _ = self._make_user_and_session(db_session, "a")
         selector = token.split(":")[0]
@@ -851,7 +854,17 @@ class TestCSRFAndOrigin:
             .filter(DBSession.selector == selector)
             .first()
         )
-        csrf_raw = create_csrf_token(db_session, db_session_obj)
+
+        # Directly create CSRF token in database
+        raw_csrf_token = "test_csrf_token_value_12345"
+        token_digest = compute_csrf_token_digest(raw_csrf_token)
+        csrf_record = CsrfToken(
+            session_id=db_session_obj.id,
+            token_digest=token_digest,
+            expires_at=datetime.now(timezone.utc) + timedelta(seconds=3600),
+        )
+        db_session.add(csrf_record)
+        db_session.commit()
         client.cookies.set(settings.session_cookie_name, token)
 
         resp = client.post(
@@ -861,7 +874,7 @@ class TestCSRFAndOrigin:
                 "new_password": "NewPass1234",
             },
             headers={
-                "X-CSRF-Token": csrf_raw,
+                "X-CSRF-Token": raw_csrf_token,
                 "Origin": "http://localhost:3000",
             },
         )

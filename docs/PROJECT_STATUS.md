@@ -4,52 +4,45 @@ Updated after each milestone. Never fabricate progress.
 
 ## Current milestone
 
-M2.1 — Foundation hardening — Complete
+M3 — Authentication, permissions and database — In progress
 
 ## Completed
 
 - M0: Environment and GitHub audit
 - M1: Product specification and architecture — complete
 - M2: Repository initialization and development foundation — complete
-  - Repository created: https://github.com/SadashivPole/TacticFoundry
-  - Local clone initialized on branch `main`, first commit pushed: `0375ad7d4f2d3b0d9eba6ed8ddb2f46be074ecfa`
 - M2.1: Foundation hardening — complete
-  - CI workflow moved to `.github/workflows/ci.yml` (correct GitHub Actions location)
-  - Test optional dependency group declared: `[project.optional-dependencies] test = ["pytest>=8.0"]`
-  - Minimum Python version raised to `>=3.11` (3.10 reached upstream EOL)
-  - CI matrix tests Python 3.11, 3.12, 3.13, 3.14
-  - CI security: `workflow_dispatch` manual trigger, `permissions: contents: read`, `actions/checkout@v4`, `actions/setup-python@v5`, installs `.[test]`, runs `pytest`, fails on test failure
-  - Local installation verified: `python3 -m pip install -e ".[test]"` succeeds
-  - Local tests verified: `python3 -m pytest tests/ -v` → 2 passed
-  - Documentation corrected: commit no longer reported as pending
+- M3: Authentication, permissions and database — in progress
+  - Database models: Organization, User, Role, Permission, RolePermission, UserOrganization, UserRole, Session, AuditEvent (9 tables)
+  - SQLAlchemy 2.x, Alembic migrations (revision 33bb81229bdc applied to PostgreSQL)
+  - Pydantic-settings environment configuration
+  - Password hashing: Argon2id via passlib (scheme "argon2")
+  - Session management: cryptographically random tokens, token-hash storage, server-side revocation, TTL
+  - Authentication: authenticate_user (generic failure messages, no user enumeration), login/logout/me/password-change
+  - RBAC: 9 roles, granular permission matrix, deny-by-default, backend enforcement
+  - Audit logging: login success/failure, logout, session events, password changes
+  - FastAPI routes: POST /auth/login, POST /auth/logout, GET /auth/me, POST /auth/password/change, GET/POST /users, GET /users/{id}/roles
+  - CLI: `tacticfoundry bootstrap-admin` (interactive, no hardcoded password)
+  - Docker Compose PostgreSQL service for local development
+  - .env.example configuration template
 
 ## In progress
 
-- None
+- M3: completing security tests (CSRF, rate limiting, privilege escalation), integration test coverage
 
 ## Next task
 
-M3 — Authentication, permissions and database
-
-## Known defects
-
-- None
-
-## Security concerns
-
-- None
+Complete M3 acceptance criteria, then open PR against main.
 
 ## Git commits
 
-- First commit pushed: `0375ad7d4f2d3b0d9eba6ed8ddb2f46be074ecfa` (main)
+- First commit (M2): `0375ad7d4f2d3b0d9eba6ed8ddb2f46be074ecfa` (main)
+- M2.1 corrective: `5adeca6` (main)
+- M3 work in progress on branch `feature/m3-auth-database`
 
-## Acceptance criteria remaining for M2.1
+## Test results
 
-- [x] Workflow exists in `.github/workflows/ci.yml`
-- [x] Clean dependency installation succeeds (`pip install -e ".[test]"`)
-- [x] Tests pass locally (2/2)
-- [ ] CI triggered by GitHub (workflow pushed; results to be inspected on GitHub)
-- [x] All supported Python versions configured in matrix (3.11, 3.12, 3.13, 3.14)
-- [x] Documentation accurately reflects repository state
-- [x] Changes committed and pushed
+- Unit: 11 passed (tests/unit/)
+- Integration: 4 passed against real PostgreSQL (tests/integration/)
+- Total: 15 passed
 

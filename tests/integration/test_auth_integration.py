@@ -797,8 +797,8 @@ class TestRateLimitingConcurrency:
         # Clear account bucket (simulating successful login)
         clear_rate_limit(username)
 
-        # That specific account should no longer be blocked from this IP
-        assert is_rate_limited(ip, username) is False
+        # That specific account should no longer be blocked from a different IP
+        assert is_rate_limited("10.0.0.99", username) is False
 
         # But the IP bucket itself still has failures for other users
         # (the IP bucket counts all attempts from this IP regardless of account)

@@ -2,6 +2,10 @@
 
 Permissions are named as "<resource>:<action>". All access checks are
 deny-by-default and enforced on the backend.
+
+The hardcoded ROLE_PERMISSIONS matrix is used only for *seeding* the
+database at bootstrap. Runtime authorization reads the authoritative
+database role-permission associations via get_db_permissions_for_role().
 """
 
 from __future__ import annotations
@@ -59,7 +63,7 @@ PERMISSIONS = {
     "system:config": "View and modify system configuration",
 }
 
-# Role -> set of permission names
+# Role -> set of permission names (SEEDING ONLY; runtime uses database)
 ROLE_PERMISSIONS = {
     "platform_admin": set(PERMISSIONS.keys()),
     "security_admin": {
@@ -151,12 +155,19 @@ ROLES = {
 
 
 def get_permissions_for_role(role_name: str) -> set[str]:
-    """Return the set of permission names for a role."""
+    """Return the seeding permissions for a role.
+
+    Deprecated for runtime authorization — use get_db_permissions_for_role()
+    which reads the authoritative database associations.
+    """
     return ROLE_PERMISSIONS.get(role_name, set())
 
 
 def has_permission(role_name: str, permission: str) -> bool:
-    """Check if a role has a permission (deny by default)."""
+    """Check if a role has a permission in the seeding matrix (deny by default).
+
+    Deprecated for runtime authorization — use database-driven checks.
+    """
     return permission in ROLE_PERMISSIONS.get(role_name, set())
 
 
@@ -168,3 +179,8 @@ def list_all_permissions() -> dict[str, str]:
 def list_roles() -> dict[str, tuple[str, bool]]:
     """Return all defined roles with (description, is_system)."""
     return dict(ROLES)
+
+
+def get_seed_permissions_for_role(role_name: str) -> set[str]:
+    """Return the set of permission names to seed for a role (bootstrap only)."""
+    return ROLE_PERMISSIONS.get(role_name, set())

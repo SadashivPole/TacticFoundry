@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import uuid
+
 from sqlalchemy import ForeignKey
+from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from tacticfoundry.db.models.base import Base, UUIDMixin
@@ -11,15 +14,13 @@ from tacticfoundry.db.models.base import Base, UUIDMixin
 class UserOrganization(Base, UUIDMixin):
     __tablename__ = "user_organizations"
 
-    user_id: Mapped[str] = mapped_column(
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    organization_id: Mapped[str] = mapped_column(
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
         ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-
-    __table_args__ = (
-        # Prevent duplicate memberships
     )
 
     user: Mapped["User"] = relationship(back_populates="memberships")

@@ -5,65 +5,120 @@ Endpoints:
 - POST /api/v1/auth/logout
 - GET /api/v1/auth/me
 - POST /api/v1/auth/password/change
+
+All sensitive inputs are submitted in validated request bodies — never
+URL query parameters. Query-string credential submission is rejected by
+FastAPI because the parameters expect a JSON body.
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from tacticfoundry.api.deps import DBSession
-from tacticfoundry.auth.dependencies import CurrentUser, get_session_token, oauth2_scheme
+from tacticfoundry.api.v1.schemas import (
+    ChangePasswordRequest,
+    ChangePasswordResponse,
+    LoginRequest,
+    LoginResponse,
+    LogoutResponse,
+    MeResponse,
+)
+from tacticfoundry.auth.dependencies import CurrentUser, get_session_token
+from tacticfoundry.auth.rate_limiter import (
+    clear_rate_limit,
+    is_rate_limited,
+    record_failed_login,
+)
 from tacticfoundry.auth.service import (
     authenticate_user,
     create_session,
-    generate_session_token,
-    hash_session_token,
-    revoke_all_user_sessions,
+    hash_password,
     revoke_session,
+    validate_composite_token,
+    verify_password,
 )
 from tacticfoundry.core.config import settings
-from tacticfoundry.core.permissions import has_permission
 from tacticfoundry.db.models import AuditEvent, Session as DBSessionModel, User
 from tacticfoundry.db.models.base import utc_now
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-class LoginRequest(dict):
-    """Login request body (validated inline)."""
+def _audit_event(
+    db: Session,
+    actor_id: str | None,
+    action: str,
+    target: str | None,
+    outcome: str,
+    ip_address: str | None = None,
+    user_agent: str | None = None,
+    details: str | None = None,
+) -> None:
+    """Record an audit event without logging credentials or secrets."""
+    event = AuditEvent(
+        actor_id=actor_id,
+        action=action,
+        target=target,
+        outcome=outcome,
+        details=details,
+        ip_address=ip_address,
+        user_agent=user_agent,
+        created_at=utc_now(),
+    )
+    db.add(event)
+    db.commit()
 
-    def __init__(self, username: str, password: str):
-        self.username = username
-        self.password = password
 
-
-@router.post("/login", status_code=status.HTTP_200_OK)
+@router.post("/login", status_code=status.HTTP_200_OK, response_model=LoginResponse)
 def login(
     response: Response,
     request: Request,
     db: DBSession,
-    username: str,
-    password: str,
+    credentials: LoginRequest,
 ):
     """Authenticate a user and create a session.
+
+    Credentials must be submitted as a JSON body. Query-string submission
+    is rejected with 422 Unprocessable Entity.
 
     Sets an HttpOnly session cookie on success. Generic failure message
     on invalid credentials to avoid user enumeration.
     """
-    # Rate limiting is enforced by middleware (see security module).
-    # Here we perform authentication.
+    client_host = request.client.host if request.client else None
+    user_agent = request.headers.get("user-agent")
+
+    # Rate limiting: check before any authentication work
+    identifier = f"{client_host}:{credentials.username}"
+    if is_rate_limited(identifier):
+        record_failed_login(identifier)
+        _audit_event(
+            db,
+            actor_id=None,
+            action="auth.login",
+            target=credentials.username,
+            outcome="failure",
+            ip_address=client_host,
+            user_agent=user_agent,
+            details="rate_limited",
+        )
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many login attempts. Try again later.",
+        )
+
     user = authenticate_user(
         db,
-        username=username,
-        password=password,
-        ip_address=request.client.host if request.client else None,
-        user_agent=request.headers.get("user-agent"),
+        username=credentials.username,
+        password=credentials.password,
+        ip_address=client_host,
+        user_agent=user_agent,
     )
     if user is None:
+        record_failed_login(identifier)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password",
@@ -72,9 +127,12 @@ def login(
     db_session, raw_token = create_session(
         db,
         user,
-        ip_address=request.client.host if request.client else None,
-        user_agent=request.headers.get("user-agent"),
+        ip_address=client_host,
+        user_agent=user_agent,
     )
+
+    # Clear rate limit on successful authentication
+    clear_rate_limit(identifier)
 
     response.set_cookie(
         key=settings.session_cookie_name,
@@ -96,7 +154,7 @@ def login(
     }
 
 
-@router.post("/logout", status_code=status.HTTP_200_OK)
+@router.post("/logout", status_code=status.HTTP_200_OK, response_model=LogoutResponse)
 def logout(
     response: Response,
     request: Request,
@@ -106,19 +164,18 @@ def logout(
     """Revoke the current session and clear the session cookie."""
     token = get_session_token(request)
     if token:
-        # Find the session by verifying against stored hashes
         now = datetime.now(timezone.utc)
         sessions = (
             db.query(DBSessionModel)
-            .filter(DBSessionModel.user_id == current_user.id,
-                    DBSessionModel.is_revoked == False,  # noqa: E712
-                    DBSessionModel.expires_at > now)
+            .filter(
+                DBSessionModel.user_id == current_user.id,
+                DBSessionModel.is_revoked == False,  # noqa: E712
+                DBSessionModel.expires_at > now,
+            )
             .all()
         )
         for s in sessions:
-            from tacticfoundry.auth.service import validate_session_hash
-
-            if validate_session_hash(db, token, s.token_hash):
+            if validate_composite_token(db, token, s):
                 revoke_session(db, s)
                 break
 
@@ -133,7 +190,7 @@ def logout(
     return {"status": "ok"}
 
 
-@router.get("/me", status_code=status.HTTP_200_OK)
+@router.get("/me", status_code=status.HTTP_200_OK, response_model=MeResponse)
 def me(current_user: CurrentUser):
     """Return the authenticated user's profile."""
     return {
@@ -146,34 +203,35 @@ def me(current_user: CurrentUser):
     }
 
 
-@router.post("/password/change", status_code=status.HTTP_200_OK)
+@router.post(
+    "/password/change",
+    status_code=status.HTTP_200_OK,
+    response_model=ChangePasswordResponse,
+)
 def change_password(
     request: Request,
     db: DBSession,
     current_user: CurrentUser,
-    current_password: str,
-    new_password: str,
+    payload: ChangePasswordRequest,
 ):
     """Change the authenticated user's password.
 
     Verifies the current password before accepting the new one.
     Revokes all other sessions after a successful change.
     """
-    from tacticfoundry.auth.service import hash_password, verify_password
-
-    if not verify_password(current_password, current_user.password_hash):
+    if not verify_password(payload.current_password, current_user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid current password",
         )
 
-    if len(new_password) < 8:
+    if payload.current_password == payload.new_password:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Password must be at least 8 characters",
+            detail="New password must differ from current password",
         )
 
-    current_user.password_hash = hash_password(new_password)
+    current_user.password_hash = hash_password(payload.new_password)
     db.commit()
 
     # Revoke all sessions except the current one
@@ -181,30 +239,27 @@ def change_password(
     token = get_session_token(request)
     sessions = (
         db.query(DBSessionModel)
-        .filter(DBSessionModel.user_id == current_user.id,
-                DBSessionModel.is_revoked == False,  # noqa: E712
-                DBSessionModel.expires_at > now)
+        .filter(
+            DBSessionModel.user_id == current_user.id,
+            DBSessionModel.is_revoked == False,  # noqa: E712
+            DBSessionModel.expires_at > now,
+        )
         .all()
     )
     for s in sessions:
-        from tacticfoundry.auth.service import validate_session_hash
-
-        if token and validate_session_hash(db, token, s.token_hash):
+        if token and validate_composite_token(db, token, s):
             continue  # keep current session
         revoke_session(db, s)
 
     # Audit
-    db.add(
-        AuditEvent(
-            actor_id=current_user.id,
-            action="auth.password_change",
-            target=str(current_user.id),
-            outcome="success",
-            ip_address=request.client.host if request.client else None,
-            user_agent=request.headers.get("user-agent"),
-            created_at=utc_now(),
-        )
+    _audit_event(
+        db,
+        actor_id=str(current_user.id),
+        action="auth.password_change",
+        target=str(current_user.id),
+        outcome="success",
+        ip_address=request.client.host if request.client else None,
+        user_agent=request.headers.get("user-agent"),
     )
-    db.commit()
 
     return {"status": "ok"}

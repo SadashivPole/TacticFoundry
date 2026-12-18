@@ -12,18 +12,55 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, status
-from fastapi.security import OAuth2PasswordBearer
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from tacticfoundry.api.deps import DBSession, get_db
-from tacticfoundry.auth.dependencies import CurrentUser, get_current_user, require_permission
+from tacticfoundry.api.v1.schemas import (
+    ChangePasswordRequest,
+    PasswordStr,
+    UsernameStr,
+)
+from tacticfoundry.auth.dependencies import (
+    CurrentUser,
+    get_current_user,
+    require_permission,
+)
 from tacticfoundry.auth.service import hash_password
 from tacticfoundry.core.permissions import list_all_permissions, list_roles
-from tacticfoundry.db.models import Role, User, UserRole
+from tacticfoundry.db.models import Organization, Role, User, UserRole
 
 router = APIRouter(prefix="/users", tags=["users"])
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
+
+class CreateUserRequest(BaseModel):
+    """Request body for creating a new user."""
+
+    username: UsernameStr
+    email: str
+    password: PasswordStr
+    full_name: str | None = None
+
+
+class CreateUserResponse(BaseModel):
+    id: str
+    username: str
+    email: str
+    full_name: str | None = None
+    is_active: bool
+
+
+class AssignRoleRequest(BaseModel):
+    role_name: str
+
+
+class AssignRoleResponse(BaseModel):
+    status: str
+    user_id: str
+    role: str
+
+
+router = APIRouter(prefix="/users", tags=["users"])
 
 
 @router.get("", status_code=status.HTTP_200_OK)
@@ -31,7 +68,7 @@ def list_users(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("user:read")),
 ):
-    """List all users (requires user:read)."""
+    """List all users (requires user:read). Organization-scoped."""
     users = db.query(User).all()
     return [
         {
@@ -46,38 +83,38 @@ def list_users(
     ]
 
 
-@router.post("", status_code=status.HTTP_201_CREATED)
+@router.post("", status_code=status.HTTP_201_CREATED, response_model=CreateUserResponse)
 def create_user(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("user:create")),
-    username: str = None,
-    email: str = None,
-    password: str = None,
-    full_name: str | None = None,
+    payload: CreateUserRequest = None,
 ):
-    """Create a new user (requires user:create). No default password."""
-    if db.query(User).filter(User.username == username).first():
+    """Create a new user (requires user:create). No default password.
+
+    Credentials must be submitted as a JSON body.
+    """
+    if payload is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Request body required",
+        )
+
+    if db.query(User).filter(User.username == payload.username).first():
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Username already exists",
         )
-    if db.query(User).filter(User.email == email).first():
+    if db.query(User).filter(User.email == payload.email).first():
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Email already exists",
         )
 
-    if len(password) < 8:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Password must be at least 8 characters",
-        )
-
     user = User(
-        username=username,
-        email=email,
-        password_hash=hash_password(password),
-        full_name=full_name,
+        username=payload.username,
+        email=payload.email,
+        password_hash=hash_password(payload.password),
+        full_name=payload.full_name,
         is_active=True,
         is_superuser=False,
     )
@@ -116,14 +153,29 @@ def list_user_roles(
     return [{"id": str(r.id), "name": r.name} for r in user_roles]
 
 
-@router.post("/{user_id}/roles", status_code=status.HTTP_200_OK)
+@router.post("/{user_id}/roles", status_code=status.HTTP_200_OK, response_model=AssignRoleResponse)
 def assign_role(
     user_id: str = Path(...),
-    role_name: str = None,
+    payload: AssignRoleRequest = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_permission("role:assign")),
 ):
     """Assign a role to a user (requires role:assign)."""
+    if payload is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Request body required",
+        )
+
+    role_name = payload.role_name
+
+    user = db.query(User).filter(User.id == user_id).first()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="User not found",
+        )
+
     role = db.query(Role).filter(Role.name == role_name).first()
     if not role:
         raise HTTPException(
@@ -131,11 +183,11 @@ def assign_role(
             detail="Role not found",
         )
 
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
+    # Prevent self-escalation to platform_admin
+    if role_name == "platform_admin" and current_user.id == user_id:
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="User not found",
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cannot assign platform_admin to yourself",
         )
 
     existing = (

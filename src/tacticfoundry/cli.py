@@ -9,24 +9,76 @@ import sys
 from tacticfoundry import __version__
 
 
+def _check_migrations_applied() -> bool:
+    """Verify Alembic migrations are up to date before bootstrapping.
+
+    Fails safely if migrations are missing or pending.
+    """
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+    from alembic.runtime.migration import MigrationContext
+    from sqlalchemy import create_engine
+
+    from tacticfoundry.core.config import settings
+
+    engine = create_engine(settings.database_url)
+    with engine.connect() as connection:
+        context = MigrationContext.configure(connection)
+        current_rev = context.get_current_revision()
+
+    script_dir = ScriptDirectory.from_config(Config("alembic.ini"))
+    head_rev = script_dir.get_current_head()
+
+    if current_rev != head_rev:
+        print(
+            f"Migrations not applied: current={current_rev}, head={head_rev}. "
+            "Run 'alembic upgrade head' before bootstrap.",
+            file=sys.stderr,
+        )
+        return False
+    return True
+
+
 def _bootstrap_admin() -> int:
     """Interactively create the first administrator user.
 
     No default password is ever hardcoded. The operator is prompted for
     email, username, and password at runtime.
+
+    Bootstrap process:
+    1. Verify Alembic migrations are applied
+    2. Create default organization
+    3. Seed roles and permissions idempotently (using ROLE_PERMISSIONS[role_name])
+    4. Create admin user with organization membership
+    5. Assign platform_admin role
+    6. Audit bootstrap operation
     """
     from tacticfoundry.auth.service import hash_password
     from tacticfoundry.core.config import settings
-    from tacticfoundry.db.base import Base, SessionLocal, engine
-    from tacticfoundry.db.models import Organization, Role, User, UserRole
-    from tacticfoundry.core.permissions import ROLE_PERMISSIONS, ROLES
+    from tacticfoundry.core.permissions import (
+        ROLES,
+        get_seed_permissions_for_role,
+    )
+    from tacticfoundry.db.base import SessionLocal, engine
+    from tacticfoundry.db.models import (
+        AuditEvent,
+        Organization,
+        Permission,
+        Role,
+        RolePermission,
+        User,
+        UserOrganization,
+        UserRole,
+    )
+    from tacticfoundry.db.models.base import utc_now
 
-    # Ensure tables exist
-    Base.metadata.create_all(bind=engine)
+    # Step 1: Verify migrations are applied
+    if not _check_migrations_applied():
+        return 1
 
     db = SessionLocal()
     try:
-        # Create default organization if none exists
+        # Step 2: Create default organization if none exists
         org = db.query(Organization).first()
         if not org:
             org = Organization(
@@ -37,7 +89,9 @@ def _bootstrap_admin() -> int:
             db.commit()
             db.refresh(org)
 
-        # Seed roles and permissions idempotently
+        # Step 3: Seed roles and permissions idempotently
+        # Use ROLE_PERMISSIONS[role_name] to assign ONLY the intended
+        # permissions for each role (not all permissions for all roles).
         for role_name, (description, is_system) in ROLES.items():
             role = db.query(Role).filter(Role.name == role_name).first()
             if not role:
@@ -50,9 +104,7 @@ def _bootstrap_admin() -> int:
                 db.commit()
                 db.refresh(role)
 
-            # Seed permissions
-            from tacticfoundry.db.models import Permission
-
+            # Seed permissions (only those not already present)
             for perm_name, perm_desc in __import__(
                 "tacticfoundry.core.permissions", fromlist=["PERMISSIONS"]
             ).PERMISSIONS.items():
@@ -73,9 +125,16 @@ def _bootstrap_admin() -> int:
                     db.commit()
                     db.refresh(perm)
 
-                # Grant permission to role if not already
-                from tacticfoundry.db.models import RolePermission
-
+            # Grant ONLY this role's intended permissions (not all perms)
+            role_perm_names = get_seed_permissions_for_role(role_name)
+            for perm_name in role_perm_names:
+                perm = (
+                    db.query(Permission)
+                    .filter(Permission.name == perm_name)
+                    .first()
+                )
+                if perm is None:
+                    continue  # should not happen; permissions seeded above
                 existing = (
                     db.query(RolePermission)
                     .filter(
@@ -88,9 +147,15 @@ def _bootstrap_admin() -> int:
                     db.add(RolePermission(role_id=role.id, permission_id=perm.id))
             db.commit()
 
-        # Prompt for admin credentials (no hardcoded default)
-        email = input("Admin email [admin@tacticfoundry.local]: ").strip() or settings.bootstrap_admin_email
-        username = input("Admin username [admin]: ").strip() or settings.bootstrap_admin_username
+        # Step 4: Prompt for admin credentials (no hardcoded default)
+        email = (
+            input("Admin email [admin@tacticfoundry.local]: ").strip()
+            or settings.bootstrap_admin_email
+        )
+        username = (
+            input("Admin username [admin]: ").strip()
+            or settings.bootstrap_admin_username
+        )
         password = getpass.getpass("Admin password: ")
         confirm = getpass.getpass("Confirm password: ")
         if password != confirm:
@@ -100,7 +165,7 @@ def _bootstrap_admin() -> int:
             print("Password must be at least 8 characters.", file=sys.stderr)
             return 1
 
-        # Check if admin already exists
+        # Step 5: Check if admin already exists
         if db.query(User).filter(User.username == username).first():
             print(f"User {username} already exists.", file=sys.stderr)
             return 1
@@ -108,6 +173,7 @@ def _bootstrap_admin() -> int:
             print(f"Email {email} already exists.", file=sys.stderr)
             return 1
 
+        # Create admin user
         admin_user = User(
             username=username,
             email=email,
@@ -120,28 +186,38 @@ def _bootstrap_admin() -> int:
         db.commit()
         db.refresh(admin_user)
 
-        # Assign platform_admin role
+        # Step 6: Create organization membership for admin
+        membership = UserOrganization(
+            user_id=admin_user.id,
+            organization_id=org.id,
+        )
+        db.add(membership)
+
+        # Assign platform_admin role (scoped to organization)
         admin_role = db.query(Role).filter(Role.name == "platform_admin").first()
         if admin_role:
-            db.add(UserRole(user_id=admin_user.id, role_id=admin_role.id, organization_id=org.id))
-            db.commit()
+            user_role = UserRole(
+                user_id=admin_user.id,
+                role_id=admin_role.id,
+                organization_id=org.id,
+            )
+            db.add(user_role)
 
-        # Audit
-        from tacticfoundry.db.models import AuditEvent
-        from tacticfoundry.db.models.base import utc_now
-
+        # Step 7: Audit bootstrap operation
         db.add(
             AuditEvent(
                 actor_id=None,
                 action="bootstrap.admin_create",
                 target=str(admin_user.id),
                 outcome="success",
+                details="Initial administrator bootstrapped",
                 created_at=utc_now(),
             )
         )
         db.commit()
 
         print(f"Administrator created: {username} ({email})")
+        print(f"Organization: {org.name} ({org.display_name})")
         print("Store the password securely — it cannot be recovered.")
         return 0
     finally:

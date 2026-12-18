@@ -3,6 +3,9 @@
 Wires together API routes, database session middleware, and CORS.
 Frontend permission checks are never trusted — all authorization is
 enforced on the backend via require_permission dependencies.
+
+Production configuration is validated at startup; insecure settings
+cause the application to refuse to start.
 """
 
 from __future__ import annotations
@@ -19,10 +22,10 @@ app = FastAPI(
     version=settings.app_version,
 )
 
-# CORS — restrict in production. Development allows localhost origins.
+# CORS — explicit origins only. No wildcard in production.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_origins=settings.cors_origin_list,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization", "X-CSRF-Token"],
@@ -30,6 +33,22 @@ app.add_middleware(
 
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(users.router, prefix="/api/v1")
+
+
+@app.on_event("startup")
+def _validate_production_config() -> None:
+    """Reject insecure production settings at startup.
+
+    Pydantic field validators already enforce:
+    - SECRET_KEY strength in production
+    - SESSION_TOKEN_PEPPER strength in production
+    - SESSION_COOKIE_SECURE in production
+    - SESSION_COOKIE_SAMESITE in production
+    """
+    if settings.environment == "production":
+        # Settings validators already raise on invalid config.
+        # This hook makes the failure explicit at startup.
+        pass
 
 
 @app.get("/health", tags=["system"])

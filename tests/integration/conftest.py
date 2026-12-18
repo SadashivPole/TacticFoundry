@@ -26,11 +26,25 @@ def db_session(db_engine) -> Generator[Session, None, None]:
     """Provide a transactional session for each test.
 
     Rolls back after each test to keep tests isolated.
+    Uses an independent session (not bound to an external connection)
+    so that session.commit() in test code doesn't break fixture teardown.
     """
-    connection = engine.connect()
-    transaction = connection.begin()
-    session = TestingSessionLocal(bind=connection)
-    yield session
-    session.close()
-    transaction.rollback()
-    connection.close()
+    session = TestingSessionLocal()
+    try:
+        yield session
+    finally:
+        session.rollback()
+        session.close()
+
+
+@pytest.fixture(autouse=True)
+def clean_tables(db_session: Session):
+    """Delete all rows from all tables after each test for isolation."""
+    yield
+    from sqlalchemy import delete
+
+    for table in reversed(Base.metadata.sorted_tables):
+        if table.name == "alembic_version":
+            continue
+        db_session.execute(delete(table))
+    db_session.commit()

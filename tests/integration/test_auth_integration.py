@@ -118,15 +118,15 @@ def test_validate_csrf_token_without_db() -> None:
 # --- Rate limiter unit tests ---
 
 def test_hash_identifier_deterministic() -> None:
-    h1 = _hash_identifier("192.168.1.1:user1")
-    h2 = _hash_identifier("192.168.1.1:user1")
+    h1 = _hash_identifier(settings.rate_limit_key, "192.168.1.1:user1")
+    h2 = _hash_identifier(settings.rate_limit_key, "192.168.1.1:user1")
     assert h1 == h2
     assert len(h1) == 64
 
 
 def test_hash_identifier_different_inputs() -> None:
-    h1 = _hash_identifier("ip1:user1")
-    h2 = _hash_identifier("ip1:user2")
+    h1 = _hash_identifier(settings.rate_limit_key, "ip1:user1")
+    h2 = _hash_identifier(settings.rate_limit_key, "ip1:user2")
     assert h1 != h2
 
 
@@ -335,7 +335,7 @@ class TestRoleAssignmentSecurity:
         db_session.add(UserOrganization(user_id=user.id, organization_id=org_a.id))
         db_session.commit()
 
-        role = Role(name="test-role", display_name="Test Role", is_system=False)
+        role = Role(name="test-role", description="Test Role", is_system=False)
         db_session.add(role)
         db_session.commit()
 
@@ -399,7 +399,7 @@ class TestRoleAssignmentSecurity:
         db_session.add(UserOrganization(user_id=user.id, organization_id=org.id))
         db_session.commit()
 
-        role = Role(name="dup-role", display_name="Dup Role", is_system=False)
+        role = Role(name="dup-role", description="Dup Role", is_system=False)
         db_session.add(role)
         db_session.commit()
 
@@ -444,7 +444,7 @@ class TestDatabaseDrivenPermissions:
         db_session.add(UserOrganization(user_id=user.id, organization_id=org_a.id))
         db_session.commit()
 
-        role = Role(name="perm-role", display_name="Perm Role", is_system=False)
+        role = Role(name="perm-role", description="Perm Role", is_system=False)
         db_session.add(role)
         db_session.commit()
 

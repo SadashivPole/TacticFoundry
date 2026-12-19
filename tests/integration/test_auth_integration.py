@@ -2343,7 +2343,6 @@ class TestRateLimitNoActiveBlockExtension:
 
     def _capture_bucket_state(self, db_session, ip, username):
         """Capture attempt_count, window_start, blocked_until for all 3 buckets."""
-        from tacticfoundry.auth.rate_limiter import _get_all_bucket_keys
         from tacticfoundry.db.models import RateLimitBucket
 
         state = {}
@@ -2573,7 +2572,6 @@ class TestRateLimitNoActiveBlockExtension:
         assert is_rate_limited(ip, blocked_user) is True
 
         # Capture account + combined bucket state for other_user BEFORE retry
-        from tacticfoundry.auth.rate_limiter import _get_all_bucket_keys
 
         other_state_before = {}
         for btype, bkey in _get_all_bucket_keys(ip, other_user):

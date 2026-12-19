@@ -2801,8 +2801,8 @@ class TestRateLimitAtomicUpsertSafety:
 
         blocker_cur.execute(
             """INSERT INTO rate_limit_buckets
-               (bucket_key, bucket_type, attempt_count, window_start, blocked_until)
-               VALUES (%s, %s, %s, %s, %s)""",
+               (id, bucket_key, bucket_type, attempt_count, window_start, blocked_until)
+               VALUES (%s, %s, %s, %s, %s, %s)""",
             (
                 uuid.uuid4(),
                 ip_bkey,

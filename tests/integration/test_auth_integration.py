@@ -2785,12 +2785,6 @@ class TestRateLimitAtomicUpsertSafety:
         assert is_rate_limited(ip, username) is True
 
         # Verify blocked_until is set and not extended
-        from tacticfoundry.auth.rate_limiter import (
-            _bucket_key,
-            _hash_identifier,
-            BUCKET_TYPE_IP_ACCOUNT,
-        )
-
         db = SessionLocal()
         try:
             row = (

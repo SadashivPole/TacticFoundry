@@ -2763,6 +2763,7 @@ class TestRateLimitAtomicUpsertSafety:
         from psycopg2.extras import DictCursor
         import re
         import time
+        import uuid
         from concurrent.futures import ThreadPoolExecutor
         import threading
 
@@ -2803,6 +2804,7 @@ class TestRateLimitAtomicUpsertSafety:
                (bucket_key, bucket_type, attempt_count, window_start, blocked_until)
                VALUES (%s, %s, %s, %s, %s)""",
             (
+                uuid.uuid4(),
                 ip_bkey,
                 BUCKET_TYPE_IP,
                 settings.login_rate_limit_attempts,

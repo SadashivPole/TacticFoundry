@@ -103,6 +103,12 @@ def _upsert_bucket_in_txn(
     Assumes the caller holds an open transaction and will commit/rollback.
     Returns the bucket row after the operation, or None if the bucket
     is currently blocked and should not be incremented.
+
+    The INSERT ... ON CONFLICT path obeys the same rules as the existing-row
+    path: never clear a future blocked_until, never increment an actively
+    blocked bucket, never extend an active lockout, and preserve window_start
+    during an active attempt window. Reset window_start only when the previous
+    window has actually expired.
     """
     existing = (
         db.query(RateLimitBucket)
@@ -127,8 +133,20 @@ def _upsert_bucket_in_txn(
             return existing
         # Within window, not blocked — increment below
     else:
-        # No existing row — create via INSERT ... ON CONFLICT for atomicity
+        # No existing row — create via INSERT ... ON CONFLICT for atomicity.
+        # Multiple workers can reach this path simultaneously. The conflict
+        # update must obey lockout and fixed-window rules.
+        from sqlalchemy import case
         from sqlalchemy.dialects.postgresql import insert
+
+        window_expired = (
+            RateLimitBucket.window_start
+            + timedelta(seconds=settings.login_rate_limit_window_seconds)
+            < now
+        )
+        is_blocked = RateLimitBucket.blocked_until.isnot(None).and_(
+            RateLimitBucket.blocked_until > now
+        )
 
         stmt = (
             insert(RateLimitBucket)
@@ -142,17 +160,36 @@ def _upsert_bucket_in_txn(
             .on_conflict_do_update(
                 index_elements=[RateLimitBucket.bucket_key],
                 set_=dict(
-                    attempt_count=RateLimitBucket.attempt_count
-                    + (1 if increment else 0),
-                    window_start=now,
-                    blocked_until=None,
+                    attempt_count=case(
+                        (is_blocked, RateLimitBucket.attempt_count),
+                        (window_expired, 1 if increment else 0),
+                        else_=RateLimitBucket.attempt_count + (1 if increment else 0),
+                    ),
+                    window_start=case(
+                        (is_blocked, RateLimitBucket.window_start),
+                        (window_expired, now),
+                        else_=RateLimitBucket.window_start,
+                    ),
+                    blocked_until=case(
+                        (is_blocked, RateLimitBucket.blocked_until),
+                        (window_expired, None),
+                        else_=RateLimitBucket.blocked_until,
+                    ),
                 ),
             )
             .returning(RateLimitBucket)
         )
         result = db.execute(stmt)
         row = result.fetchone()
-        return row[0] if row else None
+        if row is None:
+            return None
+        bucket = row[0]
+
+        # Defensive: if the bucket is blocked after upsert, signal rollback.
+        if bucket.blocked_until is not None and bucket.blocked_until > now:
+            return None
+
+        return bucket
 
     # Increment attempt count in memory; committed by caller
     existing.attempt_count += 1 if increment else 0

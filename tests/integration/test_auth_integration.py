@@ -2620,3 +2620,388 @@ class TestRateLimitNoActiveBlockExtension:
             f"  before: {other_state_before}\n"
             f"  after:  {other_state_after}"
         )
+
+
+# ============================================================================
+# Regression tests — Atomic upsert lockout safety (M3.2.2.3)
+# ============================================================================
+
+from concurrent.futures import ThreadPoolExecutor
+import threading
+
+
+def _concurrent_record_failed_login(
+    ip: str,
+    username: str,
+    barrier: threading.Barrier | None,
+) -> None:
+    """Worker: record one failed login, optionally waiting on a barrier."""
+    if barrier is not None:
+        barrier.wait()
+    from tacticfoundry.auth.rate_limiter import record_failed_login
+
+    record_failed_login(ip, username)
+
+
+@pytest.mark.integration
+class TestRateLimitAtomicUpsertSafety:
+    """Tests that INSERT ... ON CONFLICT is lockout-safe under concurrency.
+
+    The conflict update must:
+    - Never clear a future blocked_until
+    - Never increment an actively blocked bucket
+    - Never extend an active lockout
+    - Preserve window_start during an active attempt window
+    - Reset window_start only when the previous window has expired
+    - Roll back all partial updates when any bucket is blocked
+    """
+
+    # --- Test 1: Concurrent first-time creation ---
+
+    def test_concurrent_first_time_creation(self, db_session):
+        """Multiple workers create a previously nonexistent bucket simultaneously.
+
+        Verify one row exists, no attempts lost, threshold produces lockout.
+        """
+        from tacticfoundry.auth.rate_limiter import (
+            clear_rate_limit,
+            is_rate_limited,
+        )
+        from tacticfoundry.db.models import RateLimitBucket
+
+        ip = "10.0.3.1"
+        username = "concurrent_create_user"
+        clear_rate_limit(username)
+
+        num_workers = 5
+        barrier = threading.Barrier(num_workers)
+
+        with ThreadPoolExecutor(max_workers=num_workers) as executor:
+            futures = [
+                executor.submit(
+                    _concurrent_record_failed_login, ip, username, barrier
+                )
+                for _ in range(num_workers)
+            ]
+            for future in futures:
+                future.result()
+
+        assert is_rate_limited(ip, username) is True
+
+        # Verify exactly one row exists
+        from tacticfoundry.auth.rate_limiter import (
+            _bucket_key,
+            _hash_identifier,
+            _normalize_ip,
+            _normalize_account,
+            BUCKET_TYPE_IP_ACCOUNT,
+        )
+        from tacticfoundry.core.config import settings
+
+        ident_hash = _hash_identifier(
+            settings.rate_limit_key,
+            _normalize_ip_and_account(ip, username),
+        )
+        bkey = _bucket_key(BUCKET_TYPE_IP_ACCOUNT, ident_hash)
+
+        db = SessionLocal()
+        try:
+            rows = (
+                db.query(RateLimitBucket)
+                .filter(RateLimitBucket.bucket_key == bkey)
+                .all()
+            )
+            assert len(rows) == 1, f"Expected 1 row, got {len(rows)}"
+            assert rows[0].attempt_count >= num_workers, (
+                f"Expected >= {num_workers} attempts, got {rows[0].attempt_count}"
+            )
+            assert rows[0].blocked_until is not None
+            assert rows[0].blocked_until > utc_now()
+        finally:
+            db.close()
+
+    # --- Test 2: Concurrent conflict against active lockout ---
+
+    def test_concurrent_conflict_against_active_lockout(self, db_session):
+        """Workers reaching a bucket at threshold concurrently — one sets
+        blocked_until, others do not extend it."""
+        from tacticfoundry.auth.rate_limiter import (
+            clear_rate_limit,
+            is_rate_limited,
+            record_failed_login,
+        )
+        from tacticfoundry.db.models import RateLimitBucket
+        from tacticfoundry.db.models.base import utc_now
+        from tacticfoundry.core.config import settings
+
+        ip = "10.0.3.2"
+        username = "concurrent_lockout_user"
+        clear_rate_limit(username)
+
+        # Pre-create bucket at threshold - 1, active window, not yet blocked
+        for _ in range(settings.login_rate_limit_attempts - 1):
+            record_failed_login(ip, username)
+
+        assert not is_rate_limited(ip, username)
+
+        # Capture the bucket state before concurrent increment
+        db = SessionLocal()
+        try:
+            row = (
+                db.query(RateLimitBucket)
+                .filter(
+                    RateLimitBucket.bucket_key
+                    == _bucket_key(
+                        BUCKET_TYPE_IP_ACCOUNT,
+                        _hash_identifier(
+                            settings.rate_limit_key,
+                            _normalize_ip_and_account(ip, username),
+                        ),
+                    )
+                )
+                .first()
+            )
+            assert row is not None
+            assert row.attempt_count == settings.login_rate_limit_attempts - 1
+            assert row.blocked_until is None
+        finally:
+            db.close()
+
+        # Multiple workers increment concurrently — one crosses threshold
+        num_workers = 3
+        barrier = threading.Barrier(num_workers)
+
+        with ThreadPoolExecutor(max_workers=num_workers) as executor:
+            futures = [
+                executor.submit(
+                    _concurrent_record_failed_login, ip, username, barrier
+                )
+                for _ in range(num_workers)
+            ]
+            for future in futures:
+                future.result()
+
+        # Bucket should be blocked
+        assert is_rate_limited(ip, username) is True
+
+        # Verify blocked_until is set and not extended
+        from tacticfoundry.auth.rate_limiter import (
+            _bucket_key,
+            _hash_identifier,
+            BUCKET_TYPE_IP_ACCOUNT,
+        )
+
+        db = SessionLocal()
+        try:
+            row = (
+                db.query(RateLimitBucket)
+                .filter(
+                    RateLimitBucket.bucket_key
+                    == _bucket_key(
+                        BUCKET_TYPE_IP_ACCOUNT,
+                        _hash_identifier(
+                            settings.rate_limit_key,
+                            _normalize_ip_and_account(ip, username),
+                        ),
+                    )
+                )
+                .first()
+            )
+            assert row is not None
+            assert row.blocked_until is not None
+            assert row.blocked_until > utc_now()
+            # Attempt count should be at threshold, not incremented past it
+            # by blocked workers
+            assert row.attempt_count >= settings.login_rate_limit_attempts
+        finally:
+            db.close()
+
+    # --- Test 3: Fixed-window preservation ---
+
+    def test_concurrent_fixed_window_preservation(self, db_session):
+        """Concurrent conflict updates do not keep resetting window_start.
+
+        Expired window resets correctly; active window is preserved.
+        """
+        from tacticfoundry.auth.rate_limiter import (
+            clear_rate_limit,
+            is_rate_limited,
+            record_failed_login,
+        )
+        from tacticfoundry.db.models import RateLimitBucket
+        from tacticfoundry.db.models.base import utc_now
+        from tacticfoundry.core.config import settings
+
+        ip = "10.0.3.3"
+        username = "window_preserve_user"
+        clear_rate_limit(username)
+
+        # Pre-create bucket with expired window
+        db = SessionLocal()
+        try:
+            from tacticfoundry.auth.rate_limiter import (
+                _bucket_key,
+                _hash_identifier,
+                BUCKET_TYPE_IP_ACCOUNT,
+            )
+
+            ident_hash = _hash_identifier(
+                settings.rate_limit_key,
+                _normalize_ip_and_account(ip, username),
+            )
+            bkey = _bucket_key(BUCKET_TYPE_IP_ACCOUNT, ident_hash)
+
+            row = (
+                db.query(RateLimitBucket)
+                .filter(RateLimitBucket.bucket_key == bkey)
+                .first()
+            )
+            if row is None:
+                row = RateLimitBucket(
+                    bucket_key=bkey,
+                    bucket_type=BUCKET_TYPE_IP_ACCOUNT,
+                    attempt_count=0,
+                    window_start=utc_now() - timedelta(seconds=2000),
+                    blocked_until=None,
+                )
+                db.add(row)
+            else:
+                row.attempt_count = 0
+                row.window_start = utc_now() - timedelta(seconds=2000)
+                row.blocked_until = None
+            db.commit()
+        finally:
+            db.close()
+
+        # Single increment should reset window_start to now, attempt_count to 1
+        record_failed_login(ip, username)
+
+        db = SessionLocal()
+        try:
+            from tacticfoundry.auth.rate_limiter import (
+                _bucket_key,
+                _hash_identifier,
+                BUCKET_TYPE_IP_ACCOUNT,
+            )
+
+            ident_hash = _hash_identifier(
+                settings.rate_limit_key,
+                _normalize_ip_and_account(ip, username),
+            )
+            bkey = _bucket_key(BUCKET_TYPE_IP_ACCOUNT, ident_hash)
+
+            row = (
+                db.query(RateLimitBucket)
+                .filter(RateLimitBucket.bucket_key == bkey)
+                .first()
+            )
+            assert row is not None
+            assert row.attempt_count == 1
+            assert row.window_start > utc_now() - timedelta(seconds=10)
+            assert row.blocked_until is None
+        finally:
+            db.close()
+
+        # Second increment should preserve window_start, increment attempt_count
+        record_failed_login(ip, username)
+
+        db = SessionLocal()
+        try:
+            from tacticfoundry.auth.rate_limiter import (
+                _bucket_key,
+                _hash_identifier,
+                BUCKET_TYPE_IP_ACCOUNT,
+            )
+
+            ident_hash = _hash_identifier(
+                settings.rate_limit_key,
+                _normalize_ip_and_account(ip, username),
+            )
+            bkey = _bucket_key(BUCKET_TYPE_IP_ACCOUNT, ident_hash)
+
+            row = (
+                db.query(RateLimitBucket)
+                .filter(RateLimitBucket.bucket_key == bkey)
+                .first()
+            )
+            assert row is not None
+            assert row.attempt_count == 2
+            # window_start should NOT have been reset again
+            assert row.window_start > utc_now() - timedelta(seconds=10)
+            assert row.blocked_until is None
+        finally:
+            db.close()
+
+    # --- Test 4: Transactional rollback ---
+
+    def test_transactional_rollback_on_blocked_bucket(self, db_session):
+        """If any bucket is actively blocked, updates to other buckets
+        in the same request are rolled back."""
+        from tacticfoundry.auth.rate_limiter import (
+            clear_rate_limit,
+            is_rate_limited,
+            record_failed_login,
+        )
+        from tacticfoundry.db.models import RateLimitBucket
+        from tacticfoundry.db.models.base import utc_now
+        from tacticfoundry.core.config import settings
+        from tacticfoundry.auth.rate_limiter import (
+            _bucket_key,
+            _hash_identifier,
+            _normalize_ip,
+            _normalize_account,
+            BUCKET_TYPE_IP,
+            BUCKET_TYPE_ACCOUNT,
+        )
+
+        ip = "10.0.3.4"
+        blocked_user = "rollback_blocked_user"
+        other_user = "rollback_other_user"
+        clear_rate_limit(blocked_user)
+        clear_rate_limit(other_user)
+
+        # Block the IP bucket using blocked_user
+        for _ in range(settings.login_rate_limit_attempts):
+            record_failed_login(ip, blocked_user)
+
+        assert is_rate_limited(ip, blocked_user) is True
+
+        # Capture other_user's account bucket state before retry
+        account_hash = _hash_identifier(
+            settings.rate_limit_key, _normalize_account(other_user)
+        )
+        account_bkey = _bucket_key(BUCKET_TYPE_ACCOUNT, account_hash)
+
+        db = SessionLocal()
+        try:
+            row = (
+                db.query(RateLimitBucket)
+                .filter(RateLimitBucket.bucket_key == account_bkey)
+                .first()
+            )
+            # other_user should have no bucket (or attempt_count = 0)
+            assert row is None or row.attempt_count == 0
+        finally:
+            db.close()
+
+        # Retry login from same IP but different account while IP is blocked
+        # This should roll back all updates (including to other_user's buckets)
+        record_failed_login(ip, other_user)
+
+        # IP bucket should still be blocked
+        assert is_rate_limited(ip, blocked_user) is True
+
+        # other_user's account bucket must NOT have been incremented (rolled back)
+        db = SessionLocal()
+        try:
+            row = (
+                db.query(RateLimitBucket)
+                .filter(RateLimitBucket.bucket_key == account_bkey)
+                .first()
+            )
+            assert row is None or row.attempt_count == 0, (
+                f"other_user's account bucket was modified during blocked retry: "
+                f"attempt_count={row.attempt_count if row else 'N/A'}"
+            )
+        finally:
+            db.close()

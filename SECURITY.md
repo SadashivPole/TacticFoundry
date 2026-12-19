@@ -94,6 +94,32 @@ We will acknowledge receipt within 5 business days and provide an initial assess
 - Expired buckets cleaned up periodically
 - Does not trust X-Forwarded-For; uses direct client IP
 - On successful login, account bucket cleared (IP-wide protection for other accounts preserved)
+- All three bucket updates for one failed authentication occur within a single database transaction
+- Lock acquisition order: IP → account → combined (prevents deadlocks)
+- Lockout is time-bounded (not indefinite); after block AND window expire, counter resets to 0
+
+## CSRF authentication-source decision
+
+- Session cookie + Bearer token both present → HTTP 401 (ambiguous authentication)
+- Session cookie only → authenticate via cookie, enforce CSRF on unsafe methods regardless of any Authorization header
+- Bearer token only → authenticate via Bearer, CSRF exempt (stateless clients)
+- Neither → HTTP 401
+- Malformed Bearer header never bypasses cookie CSRF validation
+- CSRF validation uses the actual validated session object
+
+## Account lockout denial-of-service review
+
+Account-level rate limiting helps detect distributed guessing attacks (multiple IPs targeting one account), but it also creates a denial-of-service vector: an attacker who knows a username can repeatedly guess wrong from multiple IPs to lock out the legitimate user.
+
+Mitigations:
+- Lockout is time-bounded — `LOGIN_RATE_LIMIT_BLOCK_SECONDS` limits duration
+- IP bucket operates independently — one user's lockout doesn't block other users on the same IP
+- Account lockout never disables the account — it only rate-limits authentication
+- Recovery is automatic after lockout + window expire
+- IP detection preserved during account lockout — IP bucket still tracks per-IP activity independently
+- Distributed attack detection preserved — account bucket aggregates attempts across IPs
+
+Trade-off: The account bucket provides distributed attack detection at the cost of potential DoS. This is an accepted trade-off because the lockout is temporary and self-healing.
 
 ## Configuration hardening
 

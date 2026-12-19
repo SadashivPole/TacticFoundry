@@ -302,3 +302,46 @@ Git commits:
 Remaining acceptance criteria for M3.2.1: ALL MET (CI verification pending on push)
 
 Next task: M4 — Event ingestion and normalization (after PR #2 is merged)
+
+## 2026-12-19 — M3.2.2 Security Finalization and Concurrency Validation
+
+Commands executed:
+- Rewrote src/tacticfoundry/auth/dependencies.py: authoritative cookie vs Bearer authentication decision; ambiguous credentials rejected (401); CSRF enforced on cookie auth regardless of Bearer header; malformed Bearer never bypasses cookie CSRF
+- Rewrote src/tacticfoundry/auth/rate_limiter.py: all bucket updates in single DB transaction; consistent lock ordering (IP → account → combined); INSERT ... ON CONFLICT; rollback on failure; clear_rate_limit docstring updated
+- Fixed tests/integration/test_auth_integration.py:
+  - All rate-limit window/lockout tests now expire ALL three buckets (IP, account, combined) consistently
+  - Added _get_all_bucket_keys() helper computing correct per-bucket-type hashes
+  - Rewrote test_ip_detection_preserved_during_account_lockout for correct IP-level, account-level, and unrelated account scenarios
+  - Fixed test_no_indefinite_account_lockout, test_recovery_after_lockout, test_block_duration_*, test_expired_*, test_repeated_retries_*
+- Added _normalize_ip and _normalize_account imports to _get_all_bucket_keys helper
+- git add -A, git commit, git push origin feature/m3-auth-database
+- Updated PR #2 with correct commit SHA (d57b3ef), CI URL (run 50479694030), test totals
+- Updated docs/PROJECT_STATUS.md
+
+Files created:
+- None (all changes to existing files)
+
+Files changed:
+- src/tacticfoundry/auth/dependencies.py (CSRF auth-mode fix)
+- src/tacticfoundry/auth/rate_limiter.py (transactional consistency, docstring fix)
+- tests/integration/test_auth_integration.py (window/lockout test fixes, DoS test rewrite)
+- docs/PROJECT_STATUS.md
+
+Tests executed:
+- python3 -m pytest tests/unit -v → 30 passed
+- CI on GitHub Actions: 64 integration tests against real PostgreSQL, all 4 Python versions (3.11, 3.12, 3.13, 3.14) — SUCCESS
+
+Test outcomes: 94 total passing (30 unit + 64 integration)
+
+Git commits:
+- d57b3ef M3.2.2: Security finalization and concurrency validation (feature/m3-auth-database)
+
+Security concerns corrected:
+1. CSRF authentication-source confusion — cookie vs Bearer decision inconsistent → authoritative decision, ambiguous credentials rejected
+2. Rate-limit tests only modified one bucket → all three buckets expired consistently
+3. Account lockout DoS test wrong expectation — IP bucket blocks across usernames → rewritten correctly
+4. clear_rate_limit() docstring mismatch → updated to match implementation
+
+Remaining acceptance criteria for M3.2.2: ALL MET (CI verified on all 4 Python versions)
+
+Next task: M4 — Event ingestion and normalization (after PR #2 is merged)

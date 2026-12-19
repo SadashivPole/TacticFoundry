@@ -63,9 +63,10 @@ All 94 tests execute (30 unit + 64 integration against PostgreSQL).
 
 ### CI
 
-- Python matrix: 3.11, 3.12, 3.13, 3.14
+- Python matrix: 3.11, 3.12, 3.13, 3.14 — ALL PASSED
 - PostgreSQL service container + Alembic migrations + full integration suite
-- CI URL: to be populated after workflow runs
+- CI URL: https://github.com/SadashivPole/TacticFoundry/actions/runs/50479694030
+- Latest commit: d57b3ef
 
 ### Verification status (honest)
 
@@ -81,6 +82,5 @@ All 94 tests execute (30 unit + 64 integration against PostgreSQL).
 ### Review notes
 
 - Do not merge automatically
-- All four Python CI jobs must pass
+- All four Python CI jobs passed (run 50479694030)
 - Inspect logs of all four jobs before merging
-- CI URL: https://github.com/SadashivPole/TacticFoundry/actions/runs/50258718170 (M3.2.1 baseline; M3.2.2 CI pending)

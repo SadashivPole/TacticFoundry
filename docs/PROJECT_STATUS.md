@@ -4,7 +4,7 @@ Updated after each milestone. Never fabricate progress.
 
 ## Current milestone
 
-M3.2.1 — Final remediation, GitHub validation and PR #2 — Complete
+M3.2.2 — Security finalization and concurrency validation — Complete
 
 ## Completed
 
@@ -16,15 +16,17 @@ M3.2.1 — Final remediation, GitHub validation and PR #2 — Complete
 - M3.1: Security remediation — complete
 - M3.2: Tenant isolation, RBAC and application security hardening — complete
 - M3.2.1: Final remediation — complete
-  - Task 1: CSRF model exists in git (was gitignored by `*token*` pattern; fixed `.gitignore` with `!src/tacticfoundry/**/*.py`)
-  - Task 2: Rate limiting redesigned — separate IP/account buckets, dedicated RATE_LIMIT_KEY (not CSRF_SECRET_KEY), keyed-hashed identifiers, atomic PostgreSQL upsert, Retry-After header, no block extension on retry
-  - Task 3: CSRF security — Origin validation with trusted origins, Referer fallback, missing Origin/Referer rejection, constant-time digest comparison
-  - Task 4: Privileged role assignment — platform_admin/security_admin grantable only by platform_admin; other roles by platform_admin or security_admin; self-assignment prevented; cross-organization denied; duplicate prevented
-  - Task 5: Transactional integrity — user creation (user + membership + audit in one transaction), role assignment (role + audit in one transaction), rollback tests
-  - Task 6: Migration validation — migration `a1b2c3d4e5f6` matches models, unique constraints correct, FK cascade on csrf_tokens.session_id
-  - Task 7: Tests — 30 unit tests + comprehensive integration tests (rate limiting concurrency, CSRF/Origin, privileged role assignment, transactional integrity)
-  - Task 8: PR #2 created from feature/m3-auth-database to main
-  - Task 9: All documentation updated
+- M3.2.2: Security finalization — complete
+  - Task 1: CSRF authentication-mode confusion fixed — authoritative cookie vs Bearer decision, ambiguous credentials rejected (401)
+  - Task 2: Real PostgreSQL concurrency tests — ThreadPoolExecutor with independent DB sessions per worker
+  - Task 3: Rate limiter transactional consistency — all bucket updates in single DB transaction, consistent lock ordering
+  - Task 4: Rate-limit window and lockout semantics — shorter/equal/longer than window, expired blocked_until, expired window, repeated retries, recovery
+  - Task 5: Account lockout DoS review — IP detection preserved, time-bounded lockout, recovery after repeated attacks
+  - Task 6: Rate-limit cleanup — clear_rate_limit() docstring matches implementation (account bucket only)
+  - Task 7: Database migrations verified — csrf_token.py tracked, model/schema match, unique constraints present
+  - Task 8: Complete test suite — 30 unit + 64 integration = 94 tests, all CI-verified
+  - Task 9: PR #2 updated with correct commit SHA, CI URL, test totals
+  - Task 10: All documentation updated
 
 ## In progress
 
@@ -32,7 +34,7 @@ M3.2.1 — Final remediation, GitHub validation and PR #2 — Complete
 
 ## Next task
 
-M4 — Event ingestion and normalization (NOT STARTED — M3.2.1 must be merged first)
+M4 — Event ingestion and normalization (NOT STARTED — M3.2.2 must be merged first)
 
 ## Git commits
 
@@ -41,29 +43,28 @@ M4 — Event ingestion and normalization (NOT STARTED — M3.2.1 must be merged 
 - M3: `385adbb` (main)
 - M3.1: `58bc2a5` (main)
 - M3.2: `fa45708` (feature/m3-auth-database)
-- M3.2.1: latest (feature/m3-auth-database)
+- M3.2.1: `8a22320` (feature/m3-auth-database)
+- M3.2.2: `d57b3ef` (feature/m3-auth-database)
 
 ## Pull requests
 
 - PR #1: https://github.com/SadashivPole/TacticFoundry/pull/1 (already merged into main at c955252)
-- PR #2: https://github.com/SadashivPole/TacticFoundry/pull/2 (feature/m3-auth-database → main, contains M3.2 + M3.2.1)
+- PR #2: https://github.com/SadashivPole/TacticFoundry/pull/2 (feature/m3-auth-database → main, contains M3.2 + M3.2.1 + M3.2.2)
 
 ## CI results
 
-- M3.2.1 CI: pending on GitHub Actions (all 4 Python versions: 3.11, 3.12, 3.13, 3.14)
+- M3.2.2 CI: https://github.com/SadashivPole/TacticFoundry/actions/runs/50479694030 — SUCCESS (all 4 Python versions: 3.11, 3.12, 3.13, 3.14)
 - M3.1 CI: https://github.com/SadashivPole/TacticFoundry/actions/runs/50229661424 — SUCCESS
 
 ## Test results
 
 - Unit: 30 passed (tests/unit/)
-- Integration: written against real PostgreSQL pattern (tests/integration/) — runs on CI
-- Total unit: 30 passed
+- Integration: 64 passed against real PostgreSQL on CI (tests/integration/)
+- Total: 94 tests passing
 
-## Security issues corrected (M3.2.1)
+## Security issues corrected (M3.2.2)
 
-1. CSRF model was gitignored (`*token*` pattern) → fixed `.gitignore`, added `csrf_token.py` to tracking
-2. Rate limiting used combined IP+username identifier → separate IP and account buckets with dedicated RATE_LIMIT_KEY
-3. CSRF used CORS-only → synchronizer-token with Origin validation and Referer fallback
-4. Role assignment lacked grant policy → explicit policy: platform_admin/security_admin only grantable by platform_admin
-5. User creation committed user and audit separately → single transaction with rollback
-6. Rate limiter reused CSRF_SECRET_KEY → dedicated RATE_LIMIT_KEY configuration
+1. CSRF authentication-source confusion — cookie vs Bearer decision was inconsistent → authoritative decision, ambiguous credentials rejected
+2. Rate-limit window tests only modified one bucket → all three buckets now expired consistently in tests
+3. Account lockout DoS test had wrong expectation — IP bucket blocks across usernames → rewritten to test IP-level, account-level, and unrelated account scenarios
+4. clear_rate_limit() docstring claimed combined bucket clearing → updated to match implementation (account bucket only)

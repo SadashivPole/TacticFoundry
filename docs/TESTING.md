@@ -32,7 +32,7 @@ python3 -m pytest tests/integration -v
 python3 -m pytest
 ```
 
-## Local test results (M3.2.1)
+## Local test results (M3.2.2)
 
 ### Unit tests (no database required) — 30 passed
 
@@ -44,24 +44,25 @@ python3 -m pytest
 | tests/unit/test_m32_security.py | 19 | passed |
 | **Total** | **30** | **passed** |
 
-### Integration tests (require real PostgreSQL)
+### Integration tests (require real PostgreSQL) — 64 passed on CI
 
 Integration tests cover:
 - Organization isolation (two orgs, cross-org access denial)
 - Role assignment security (org-scoped, duplicate prevention, self-escalation)
 - Database-driven permission enforcement (org-scoped permissions)
-- CSRF protection (token generation, validation, Origin/Referer)
-- Rate limiting (excessive failures, expiry, lockout, concurrency)
+- CSRF protection (token generation, validation, Origin/Referer, cookie vs Bearer)
+- Rate limiting (excessive failures, expiry, lockout, concurrency, window/lockout semantics)
 - Role reconciliation (excessive permission removal)
 - Session token versioning (rotation invalidation)
 - Transaction rollback
+- Genuine concurrency (ThreadPoolExecutor, independent DB sessions per worker)
+- Account lockout DoS (repeated attacks, recovery, no indefinite lockout)
 
-These results are **local only**. GitHub Actions CI results are reported separately on the GitHub repository's Actions tab.
-
-## CI test matrix
+### CI test matrix
 
 GitHub Actions runs `pytest` against Python 3.11, 3.12, 3.13, and 3.14 on every push and pull request to `main`, and on manual dispatch (`workflow_dispatch`). A PostgreSQL service container is started, migrations are run, then tests execute.
 
+M3.2.2 CI run: https://github.com/SadashivPole/TacticFoundry/actions/runs/50479694030 — **All 4 matrix jobs: success**
 M3.1 CI run: https://github.com/SadashivPole/TacticFoundry/actions/runs/50229661424 — **All 4 matrix jobs: success**
 
 ## Test statuses
@@ -76,12 +77,13 @@ TacticFoundry distinguishes honestly between:
 
 These statuses are never interchangeable.
 
-## Test counts by category (M3.2.1)
+## Test counts by category (M3.2.2)
 
 | Category | Count |
 |----------|-------|
 | Unit tests | 30 |
-| PostgreSQL integration tests | ~30 (runs on CI) |
-| API security tests | Included in integration |
-| Migration tests | Runs on CI (alembic upgrade head) |
-| Concurrency tests | Included in rate limiting integration tests |
+| PostgreSQL integration tests | 64 (CI-verified against real PostgreSQL) |
+| API security tests | Included in integration (CSRF, RBAC, rate limiting) |
+| Migration tests | Runs on CI (alembic upgrade head before tests) |
+| Concurrency tests | 13 (ThreadPoolExecutor, independent DB sessions per worker) |
+| **Total** | **94** |

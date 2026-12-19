@@ -67,7 +67,15 @@ Tables:
 - `rotate_sessions_on_pepper_change()` invalidates all sessions on pepper rotation
 - Generic failure messages (no user enumeration)
 - Login/logout/me/password-change API endpoints
-- Database-backed rate limiting (IP + username, HTTP 429 with Retry-After)
+- Database-backed rate limiting (IP + account, HTTP 429 with Retry-After)
+
+### Authentication-source decision (cookie vs Bearer)
+
+- Session cookie + Bearer token both present → HTTP 401 (ambiguous authentication)
+- Session cookie only → authenticate via cookie, enforce CSRF on unsafe methods
+- Bearer token only → authenticate via Bearer, CSRF exempt
+- Neither → HTTP 401
+- Malformed Bearer header never bypasses cookie CSRF validation
 
 ### Authorization (RBAC)
 
@@ -91,6 +99,24 @@ Tables:
 - Referer used as fallback when Origin is missing
 - Missing Origin and Referer → 403 Forbidden
 - Constant-time digest comparison
+- CSRF validation uses the actual validated session object
+
+### Rate limiting
+
+- Settings: LOGIN_RATE_LIMIT_ATTEMPTS, LOGIN_RATE_LIMIT_WINDOW_SECONDS, LOGIN_RATE_LIMIT_BLOCK_SECONDS
+- Dedicated RATE_LIMIT_KEY for bucket identifier hashing (not reused from CSRF_SECRET_KEY)
+- Separate buckets per source IP and per account identifier
+- Combined IP+account bucket also tracked
+- Bucket identifiers keyed-hashed before storage (no raw IPs/usernames)
+- Atomic PostgreSQL upsert for concurrency safety across workers
+- All three bucket updates for one failed authentication within a single database transaction
+- Consistent lock acquisition order (IP → account → combined) prevents deadlocks
+- Returns HTTP 429 with Retry-After header when blocked
+- Block not extended by retries during lockout
+- Expired buckets cleaned up periodically
+- Does not trust X-Forwarded-For; uses direct client IP
+- On successful login, account bucket cleared (IP-wide protection for other accounts preserved)
+- Lockout is time-bounded (not indefinite); after block AND window expire, counter resets to 0
 
 ### Security boundaries
 

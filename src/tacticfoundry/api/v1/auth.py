@@ -46,6 +46,7 @@ from tacticfoundry.auth.dependencies import (
 )
 from tacticfoundry.auth.rate_limiter import (
     cleanup_expired_buckets,
+    get_max_blocked_until,
     is_rate_limited,
     record_failed_login,
 )
@@ -129,10 +130,16 @@ def login(
     # Use separate IP and account identifiers for independent bucket tracking
     normalized_account = credentials.username.strip().lower()
     if is_rate_limited(client_host, normalized_account):
-        blocked_until = record_failed_login(client_host, normalized_account)
+        # Already rate-limited — do not increment or extend any bucket.
+        # Compute Retry-After from the active blocking deadline.
+        blocked_until = get_max_blocked_until(client_host, normalized_account)
         retry_after = None
-        if blocked_until:
-            retry_after = int((blocked_until - datetime.now(timezone.utc)).total_seconds())
+        if blocked_until is not None:
+            retry_after = int(
+                (blocked_until - datetime.now(timezone.utc)).total_seconds()
+            )
+        if retry_after is None or retry_after <= 0:
+            retry_after = settings.login_rate_limit_block_seconds
         _audit_event(
             db,
             actor_id=None,

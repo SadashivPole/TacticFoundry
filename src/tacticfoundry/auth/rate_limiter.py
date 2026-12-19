@@ -114,7 +114,7 @@ def _upsert_bucket_in_txn(
     if existing is not None:
         # Already blocked — do not increment, do not extend block
         if existing.blocked_until is not None and existing.blocked_until > now:
-            return existing
+            return None
         # Window expired — reset
         if (
             existing.window_start
@@ -218,6 +218,11 @@ def record_failed_login(
     within a single database transaction. Returns the blocked_until
     timestamp if the identifier is now blocked, None otherwise.
 
+    If any bucket is already actively blocked, no bucket's attempt
+    count is incremented, no window_start is changed, and no
+    blocked_until is extended. The existing blocked_until of the most
+    restrictive bucket is returned for Retry-After calculation.
+
     Does not extend an existing block. If any bucket update fails,
     the entire transaction is rolled back — no partial bucket updates.
     """
@@ -234,19 +239,23 @@ def record_failed_login(
             _normalize_ip(client_ip) + _normalize_account(normalized_account_identifier),
         )
 
-        newly_blocked = None
-
-        # Process buckets in consistent lock order to prevent deadlocks.
-        for bucket_type, ident_hash in (
+        bucket_specs = (
             (BUCKET_TYPE_IP, ip_hash),
             (BUCKET_TYPE_ACCOUNT, account_hash),
             (BUCKET_TYPE_IP_ACCOUNT, combined_hash),
-        ):
+        )
+
+        any_blocked = False
+        max_blocked_until = None
+        newly_blocked = None
+
+        # Process buckets in consistent lock order to prevent deadlocks.
+        for bucket_type, ident_hash in bucket_specs:
             bkey = _bucket_key(bucket_type, ident_hash)
             bucket = _upsert_bucket_in_txn(db, bkey, bucket_type, now, increment=True)
 
             if bucket is None:
-                # Bucket is blocked — do not increment further
+                # Bucket is actively blocked — read existing blocked_until.
                 existing = (
                     db.query(RateLimitBucket)
                     .filter(RateLimitBucket.bucket_key == bkey)
@@ -256,9 +265,13 @@ def record_failed_login(
                     existing is not None
                     and existing.blocked_until is not None
                     and existing.blocked_until > now
-                    and (newly_blocked is None or existing.blocked_until > newly_blocked)
                 ):
-                    newly_blocked = existing.blocked_until
+                    any_blocked = True
+                    if (
+                        max_blocked_until is None
+                        or existing.blocked_until > max_blocked_until
+                    ):
+                        max_blocked_until = existing.blocked_until
                 continue
 
             # Check if this increment crossed the threshold
@@ -269,6 +282,12 @@ def record_failed_login(
                 bucket.blocked_until = block_until
                 if newly_blocked is None or block_until > newly_blocked:
                     newly_blocked = block_until
+
+        if any_blocked:
+            # Roll back all increments — we must not modify any bucket
+            # when any applicable bucket is already blocked.
+            db.rollback()
+            return max_blocked_until
 
         db.commit()
         return newly_blocked
@@ -301,6 +320,53 @@ def clear_rate_limit(normalized_account_identifier: str) -> None:
     except Exception:
         db.rollback()
         raise
+    finally:
+        db.close()
+
+
+def get_max_blocked_until(
+    client_ip: str | None,
+    normalized_account_identifier: str,
+) -> datetime | None:
+    """Return the max blocked_until across all buckets, or None if not blocked.
+
+    Read-only — does not modify any rate-limit state. Used to compute
+    an accurate Retry-After value for already-blocked requests.
+    """
+    db = SessionLocal()
+    try:
+        now = _now()
+        max_blocked = None
+
+        ip_hash = _hash_identifier(settings.rate_limit_key, _normalize_ip(client_ip))
+        account_hash = _hash_identifier(
+            settings.rate_limit_key, _normalize_account(normalized_account_identifier)
+        )
+        combined_hash = _hash_identifier(
+            settings.rate_limit_key,
+            _normalize_ip(client_ip) + _normalize_account(normalized_account_identifier),
+        )
+
+        for ident_hash in (ip_hash, account_hash, combined_hash):
+            bkey = _bucket_key("", ident_hash)  # bucket_type not needed for lookup
+            # Look up each bucket type separately
+            for bucket_type in (BUCKET_TYPE_IP, BUCKET_TYPE_ACCOUNT,
+                                BUCKET_TYPE_IP_ACCOUNT):
+                bkey_t = _bucket_key(bucket_type, ident_hash)
+                bucket = (
+                    db.query(RateLimitBucket)
+                    .filter(RateLimitBucket.bucket_key == bkey_t)
+                    .first()
+                )
+                if (
+                    bucket is not None
+                    and bucket.blocked_until is not None
+                    and bucket.blocked_until > now
+                ):
+                    if max_blocked is None or bucket.blocked_until > max_blocked:
+                        max_blocked = bucket.blocked_until
+
+        return max_blocked
     finally:
         db.close()
 

@@ -2325,3 +2325,301 @@ class TestAccountLockoutDoS:
         # User can make new attempts
         record_failed_login(ip, username)
         assert is_rate_limited(ip, username) is False
+
+
+# ============================================================================
+# Regression tests — Prevent active lockout extension (M3.2.2.2)
+# ============================================================================
+
+@pytest.mark.integration
+class TestRateLimitNoActiveBlockExtension:
+    """Tests that an active lockout is not extended by retries.
+
+    Documented policy:
+    - Once blocked, attempt counter is not incremented further.
+    - Retrying during an active block must not extend blocked_until.
+    - No new buckets are created as a side effect of a blocked request.
+    """
+
+    def _capture_bucket_state(self, db_session, ip, username):
+        """Capture attempt_count, window_start, blocked_until for all 3 buckets."""
+        from tacticfoundry.auth.rate_limiter import _get_all_bucket_keys
+        from tacticfoundry.db.models import RateLimitBucket
+
+        state = {}
+        for btype, bkey in _get_all_bucket_keys(ip, username):
+            db = SessionLocal()
+            try:
+                row = (
+                    db.query(RateLimitBucket)
+                    .filter(RateLimitBucket.bucket_key == bkey)
+                    .first()
+                )
+                if row:
+                    state[btype] = {
+                        "attempt_count": row.attempt_count,
+                        "window_start": row.window_start,
+                        "blocked_until": row.blocked_until,
+                    }
+            finally:
+                db.close()
+        return state
+
+    def _assert_bucket_state_unchanged(
+        self, db_session, ip, username, before_state
+    ):
+        """Assert all bucket state fields are unchanged."""
+        from tacticfoundry.auth.rate_limiter import _get_all_bucket_keys
+        from tacticfoundry.db.models import RateLimitBucket
+
+        after_state = self._capture_bucket_state(db_session, ip, username)
+        assert after_state == before_state, (
+            f"Bucket state changed during active lockout:\n"
+            f"  before: {before_state}\n"
+            f"  after:  {after_state}"
+        )
+
+    # --- Test A: Active lockout remains unchanged ---
+
+    def test_active_lockout_remains_unchanged(self, db_session):
+        """Generate threshold failures, then retry while blocked —
+        all three buckets must remain unchanged."""
+        from tacticfoundry.auth.rate_limiter import (
+            clear_rate_limit,
+            is_rate_limited,
+            record_failed_login,
+        )
+        from tacticfoundry.db.models import RateLimitBucket
+
+        ip = "10.0.2.1"
+        username = "blocked_unchanged_user"
+        clear_rate_limit(username)
+
+        # Reach threshold
+        for _ in range(settings.login_rate_limit_attempts):
+            record_failed_login(ip, username)
+
+        assert is_rate_limited(ip, username) is True
+
+        # Capture state of all three buckets
+        before_state = self._capture_bucket_state(db_session, ip, username)
+        assert len(before_state) == 3, "Expected all 3 buckets to exist"
+
+        # Verify all three are blocked
+        for btype, state in before_state.items():
+            assert state["blocked_until"] is not None, (
+                f"Bucket {btype} should be blocked"
+            )
+
+        # Retry while blocked — should not change anything
+        record_failed_login(ip, username)
+        record_failed_login(ip, username)
+
+        # is_rate_limited should still be True
+        assert is_rate_limited(ip, username) is True
+
+        # All three buckets must remain unchanged
+        self._assert_bucket_state_unchanged(db_session, ip, username, before_state)
+
+    # --- Test B: Repeated blocked requests ---
+
+    def test_repeated_blocked_requests(self, db_session):
+        """Multiple requests during same active lockout —
+        blocked_until must not move forward, counts unchanged."""
+        from tacticfoundry.auth.rate_limiter import (
+            clear_rate_limit,
+            is_rate_limited,
+            record_failed_login,
+        )
+        from tacticfoundry.db.models import RateLimitBucket
+        from tacticfoundry.db.models.base import utc_now
+
+        ip = "10.0.2.2"
+        username = "repeated_blocked_user"
+        clear_rate_limit(username)
+
+        # Reach threshold
+        for _ in range(settings.login_rate_limit_attempts):
+            record_failed_login(ip, username)
+
+        assert is_rate_limited(ip, username) is True
+
+        # Capture original blocked_until from all buckets
+        original_blocked_untils = {}
+        for btype, bkey in _get_all_bucket_keys(ip, username):
+            db = SessionLocal()
+            try:
+                row = (
+                    db.query(RateLimitBucket)
+                    .filter(RateLimitBucket.bucket_key == bkey)
+                    .first()
+                )
+                if row and row.blocked_until:
+                    original_blocked_untils[btype] = row.blocked_until
+            finally:
+                db.close()
+
+        assert len(original_blocked_untils) == 3
+
+        # Submit multiple retries while blocked
+        for _ in range(5):
+            record_failed_login(ip, username)
+            assert is_rate_limited(ip, username) is True
+
+        # Verify blocked_until has not moved forward for any bucket
+        for btype, bkey in _get_all_bucket_keys(ip, username):
+            db = SessionLocal()
+            try:
+                row = (
+                    db.query(RateLimitBucket)
+                    .filter(RateLimitBucket.bucket_key == bkey)
+                    .first()
+                )
+                assert row is not None
+                assert row.blocked_until is not None
+                assert row.blocked_until <= original_blocked_untils[btype], (
+                    f"Bucket {btype} blocked_until was extended: "
+                    f"was {original_blocked_untils[btype]}, now {row.blocked_until}"
+                )
+                # Attempt count unchanged
+                assert row.attempt_count == settings.login_rate_limit_attempts, (
+                    f"Bucket {btype} attempt_count changed: {row.attempt_count}"
+                )
+            finally:
+                db.close()
+
+    # --- Test C: Retry-After ---
+
+    def test_retry_after_positive_and_accurate(self, client, db_session):
+        """API returns positive Retry-After reflecting remaining block duration,
+        not a newly extended deadline."""
+        from tacticfoundry.auth.rate_limiter import (
+            clear_rate_limit,
+            get_max_blocked_until,
+            is_rate_limited,
+            record_failed_login,
+        )
+
+        ip = "10.0.2.3"
+        username = "retry_after_user"
+        clear_rate_limit(username)
+
+        # Reach threshold
+        for _ in range(settings.login_rate_limit_attempts):
+            record_failed_login(ip, username)
+
+        assert is_rate_limited(ip, username) is True
+
+        # Record the expected blocked_until before the API call
+        expected_blocked_until = get_max_blocked_until(ip, username)
+        assert expected_blocked_until is not None
+
+        # Attempt login while blocked — should return 429 with Retry-After
+        resp = client.post(
+            "/api/v1/auth/login",
+            json={
+                "username": username,
+                "password": "wrongpassword",
+            },
+        )
+
+        assert resp.status_code == 429, (
+            f"Expected 429, got {resp.status_code}: {resp.text}"
+        )
+        assert "Retry-After" in resp.headers, (
+            "Missing Retry-After header in 429 response"
+        )
+        retry_after = int(resp.headers["Retry-After"])
+        assert retry_after > 0, (
+            f"Retry-After must be positive, got {retry_after}"
+        )
+
+        # Verify blocked_until was NOT extended
+        actual_blocked_until = get_max_blocked_until(ip, username)
+        assert actual_blocked_until == expected_blocked_until, (
+            f"blocked_until was extended: "
+            f"was {expected_blocked_until}, now {actual_blocked_until}"
+        )
+
+        # Verify Retry-After reflects remaining block duration (not full duration)
+        now = utc_now()
+        expected_retry = int((expected_blocked_until - now).total_seconds())
+        assert retry_after == expected_retry, (
+            f"Retry-After {retry_after} does not match expected {expected_retry}"
+        )
+
+    # --- Test D: Independent bucket behavior ---
+
+    def test_ip_block_does_not_increment_other_buckets(self, db_session):
+        """Active IP block must not increment unrelated account or combined
+        bucket counters when a rejected request arrives."""
+        from tacticfoundry.auth.rate_limiter import (
+            clear_rate_limit,
+            is_rate_limited,
+            record_failed_login,
+        )
+        from tacticfoundry.db.models import RateLimitBucket
+
+        ip = "10.0.2.4"
+        blocked_user = "blocked_ip_user"
+        other_user = "other_user"
+        clear_rate_limit(blocked_user)
+        clear_rate_limit(other_user)
+
+        # Block IP bucket by hitting threshold with blocked_user
+        for _ in range(settings.login_rate_limit_attempts):
+            record_failed_login(ip, blocked_user)
+
+        assert is_rate_limited(ip, blocked_user) is True
+
+        # Capture account + combined bucket state for other_user BEFORE retry
+        from tacticfoundry.auth.rate_limiter import _get_all_bucket_keys
+
+        other_state_before = {}
+        for btype, bkey in _get_all_bucket_keys(ip, other_user):
+            db = SessionLocal()
+            try:
+                row = (
+                    db.query(RateLimitBucket)
+                    .filter(RateLimitBucket.bucket_key == bkey)
+                    .first()
+                )
+                if row:
+                    other_state_before[btype] = {
+                        "attempt_count": row.attempt_count,
+                        "window_start": row.window_start,
+                        "blocked_until": row.blocked_until,
+                    }
+            finally:
+                db.close()
+
+        # Retry login from same IP but different account while IP is blocked
+        record_failed_login(ip, other_user)
+
+        # IP bucket should still be blocked
+        assert is_rate_limited(ip, blocked_user) is True
+
+        # other_user's account and combined buckets must NOT have been incremented
+        other_state_after = {}
+        for btype, bkey in _get_all_bucket_keys(ip, other_user):
+            db = SessionLocal()
+            try:
+                row = (
+                    db.query(RateLimitBucket)
+                    .filter(RateLimitBucket.bucket_key == bkey)
+                    .first()
+                )
+                if row:
+                    other_state_after[btype] = {
+                        "attempt_count": row.attempt_count,
+                        "window_start": row.window_start,
+                        "blocked_until": row.blocked_until,
+                    }
+            finally:
+                db.close()
+
+        assert other_state_before == other_state_after, (
+            f"Other user's bucket state changed during IP block:\n"
+            f"  before: {other_state_before}\n"
+            f"  after:  {other_state_after}"
+        )

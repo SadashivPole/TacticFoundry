@@ -891,9 +891,6 @@ class TestRateLimitWindowAndLockout:
         )
         from tacticfoundry.db.models import RateLimitBucket
         from tacticfoundry.core.config import settings
-        from tacticfoundry.auth.rate_limiter import (
-            _bucket_key, _hash_identifier,
-        )
         from tacticfoundry.db.models.base import utc_now
 
         ip = "10.0.1.1"
@@ -908,32 +905,65 @@ class TestRateLimitWindowAndLockout:
         # Immediately after block, still blocked
         assert is_rate_limited(ip, username) is True
 
-        # Manually set blocked_until to past (block expired)
-        # but window hasn't expired — on ALL three buckets
-        ident_hash = _hash_identifier(
-            settings.rate_limit_key,
-            _normalize_ip_and_account(ip, username),
-        )
-        bkey = _bucket_key(BUCKET_TYPE_IP_ACCOUNT, ident_hash)
-
-        db = SessionLocal()
-        try:
-            for btype in (BUCKET_TYPE_IP, BUCKET_TYPE_ACCOUNT,
-                          BUCKET_TYPE_IP_ACCOUNT):
-                bkey_t = _bucket_key(btype, ident_hash)
+        # Expire blocked_until on ALL three actual buckets,
+        # keeping window_start inside the active window
+        for btype, bkey_t in _get_all_bucket_keys(ip, username):
+            db = SessionLocal()
+            try:
                 row = db.query(RateLimitBucket).filter(
                     RateLimitBucket.bucket_key == bkey_t
                 ).first()
                 if row:
                     row.blocked_until = utc_now() - timedelta(seconds=10)
-            db.commit()
-        finally:
-            db.close()
+                    # window_start stays within the active window
+                    assert row.window_start is not None
+                db.commit()
+            finally:
+                db.close()
+
+        # Verify: all three rows have expired block timestamps
+        # and active windows before retrying
+        for btype, bkey_t in _get_all_bucket_keys(ip, username):
+            db = SessionLocal()
+            try:
+                row = db.query(RateLimitBucket).filter(
+                    RateLimitBucket.bucket_key == bkey_t
+                ).first()
+                assert row is not None, f"Missing bucket row: {btype}"
+                assert row.blocked_until is not None
+                assert row.blocked_until < utc_now(), (
+                    f"Bucket {btype} blocked_until not expired"
+                )
+                assert row.window_start is not None
+                assert row.window_start + timedelta(
+                    seconds=settings.login_rate_limit_window_seconds
+                ) > utc_now(), (
+                    f"Bucket {btype} window already expired"
+                )
+            finally:
+                db.close()
 
         # Block expired, window hasn't → counter at threshold,
         # next attempt immediately re-blocks
         record_failed_login(ip, username)
         assert is_rate_limited(ip, username) is True
+
+        # Verify: all three buckets became blocked again
+        for btype, bkey_t in _get_all_bucket_keys(ip, username):
+            db = SessionLocal()
+            try:
+                row = db.query(RateLimitBucket).filter(
+                    RateLimitBucket.bucket_key == bkey_t
+                ).first()
+                assert row is not None, f"Missing bucket row: {btype}"
+                assert row.blocked_until is not None, (
+                    f"Bucket {btype} not blocked after retry"
+                )
+                assert row.blocked_until > utc_now(), (
+                    f"Bucket {btype} blocked_until not in future"
+                )
+            finally:
+                db.close()
 
     def test_block_duration_equal_to_window(self, db_session):
         """Block duration (900s) equal to window (900s).

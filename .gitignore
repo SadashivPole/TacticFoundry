@@ -54,6 +54,9 @@ secrets/
 credentials/
 *secret*
 *token*
+# Never ignore Python source files even if they match secret/token patterns
+!src/tacticfoundry/**/*.py
+!.env.example
 
 # Logs
 *.log

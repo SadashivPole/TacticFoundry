@@ -2723,92 +2723,204 @@ class TestRateLimitAtomicUpsertSafety:
     # --- Test 2: Concurrent conflict against active lockout ---
 
     def test_concurrent_conflict_against_active_lockout(self, db_session):
-        """Workers reaching a bucket at threshold concurrently — one sets
-        blocked_until, others do not extend it."""
+        """Deterministic ON CONFLICT lockout safety test.
+
+        Exercises the INSERT ... ON CONFLICT path under concurrent access:
+        1. Open an independent PostgreSQL transaction.
+        2. Insert an IP rate-limit bucket with active blocked_until, do NOT commit.
+        3. Start a worker calling record_failed_login() for same IP + new account.
+        4. Confirm via pg_stat_activity that the worker is waiting on the row lock
+           (i.e., it reached the SELECT ... FOR UPDATE / ON CONFLICT path).
+        5. Commit the blocker transaction.
+        6. Allow the worker to finish.
+
+        Assertions:
+        - Original IP bucket unchanged (attempt_count, window_start, blocked_until).
+        - Account bucket not created or incremented.
+        - Combined bucket not created or incremented.
+        - Worker returns the original blocking deadline.
+        - No partial bucket updates committed.
+        """
         from tacticfoundry.auth.rate_limiter import (
             clear_rate_limit,
+            get_max_blocked_until,
             is_rate_limited,
             record_failed_login,
         )
         from tacticfoundry.db.models import RateLimitBucket
         from tacticfoundry.db.models.base import utc_now
         from tacticfoundry.core.config import settings
+        from tacticfoundry.auth.rate_limiter import (
+            _bucket_key,
+            _hash_identifier,
+            _normalize_ip,
+            _normalize_account,
+            BUCKET_TYPE_IP,
+            BUCKET_TYPE_ACCOUNT,
+            BUCKET_TYPE_IP_ACCOUNT,
+        )
+        import psycopg2
+        from psycopg2.extras import DictCursor
+        import re
+        import time
+        from concurrent.futures import ThreadPoolExecutor
+        import threading
 
         ip = "10.0.3.2"
-        username = "concurrent_lockout_user"
-        clear_rate_limit(username)
+        blocked_user = "lockout_blocked_user"
+        new_account = "new_account_user"
+        clear_rate_limit(blocked_user)
+        clear_rate_limit(new_account)
 
-        # Pre-create bucket at threshold - 1, active window, not yet blocked
-        for _ in range(settings.login_rate_limit_attempts - 1):
-            record_failed_login(ip, username)
+        # Build bucket keys for all three bucket types
+        ip_hash = _hash_identifier(settings.rate_limit_key, _normalize_ip(ip))
+        ip_bkey = _bucket_key(BUCKET_TYPE_IP, ip_hash)
+        account_hash = _hash_identifier(
+            settings.rate_limit_key, _normalize_account(new_account)
+        )
+        account_bkey = _bucket_key(BUCKET_TYPE_ACCOUNT, account_hash)
+        combined_hash = _hash_identifier(
+            settings.rate_limit_key,
+            _normalize_ip(ip) + _normalize_account(new_account),
+        )
+        combined_bkey = _bucket_key(BUCKET_TYPE_IP_ACCOUNT, combined_hash)
 
-        assert not is_rate_limited(ip, username)
+        # --- Step 1: Open independent transaction, insert blocked IP bucket, do NOT commit ---
+        db_url = settings.database_url
+        pg_url = re.sub(r"^postgresql\+psycopg2://", "postgresql://", db_url)
 
-        # Capture the bucket state before concurrent increment
+        blocker_conn = psycopg2.connect(pg_url)
+        blocker_conn.autocommit = False
+        blocker_cur = blocker_conn.cursor(cursor_factory=DictCursor)
+
+        blocked_until = utc_now() + timedelta(
+            seconds=settings.login_rate_limit_block_seconds
+        )
+        window_start = utc_now()
+
+        blocker_cur.execute(
+            """INSERT INTO rate_limit_buckets
+               (bucket_key, bucket_type, attempt_count, window_start, blocked_until)
+               VALUES (%s, %s, %s, %s, %s)""",
+            (
+                ip_bkey,
+                BUCKET_TYPE_IP,
+                settings.login_rate_limit_attempts,
+                window_start,
+                blocked_until,
+            ),
+        )
+        # Intentionally NOT committing — row is locked but invisible to other transactions
+
+        # --- Step 2-5: Start worker, confirm lock wait via pg_stat_activity, then commit blocker ---
+        worker_error = None
+        worker_result = None
+        worker_done = threading.Event()
+
+        def worker_fn():
+            nonlocal worker_error, worker_result
+            try:
+                worker_result = record_failed_login(ip, new_account)
+            except Exception as e:  # noqa: BLE001
+                worker_error = e
+            finally:
+                worker_done.set()
+
+        lock_wait_confirmed = False
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            future = executor.submit(worker_fn)
+
+            # Poll pg_stat_activity until the worker is blocked on the row lock
+            for _ in range(200):  # up to 20 seconds
+                blocker_cur.execute(
+                    """SELECT pid, state, wait_event_type, wait_event
+                       FROM pg_stat_activity
+                       WHERE state = 'active'
+                         AND query LIKE '%rate_limit_buckets%'
+                         AND pid != %s""",
+                    (blocker_conn.get_backend_pid(),),
+                )
+                rows = blocker_cur.fetchall()
+                for row in rows:
+                    if row["wait_event_type"] is not None:
+                        lock_wait_confirmed = True
+                        break
+                if lock_wait_confirmed:
+                    break
+                time.sleep(0.1)
+
+            assert lock_wait_confirmed, (
+                "Worker did not reach lock wait state — "
+                "ON CONFLICT path was not exercised"
+            )
+
+            # Step 6: Commit the blocker transaction — this releases the row lock
+            blocker_conn.commit()
+            blocker_cur.close()
+            blocker_conn.close()
+
+            # Step 7: Allow the worker to finish
+            future.result(timeout=30)
+
+        if worker_error is not None:
+            raise worker_error
+
+        # --- Assertions ---
+        # Worker should return the original blocking deadline (not extended)
+        assert worker_result is not None, "Worker should return blocked_until"
+        assert worker_result == blocked_until, (
+            f"Worker returned wrong deadline: {worker_result} != {blocked_until}"
+        )
+
+        # IP bucket should still exist, unchanged
         db = SessionLocal()
         try:
-            row = (
+            ip_row = (
                 db.query(RateLimitBucket)
-                .filter(
-                    RateLimitBucket.bucket_key
-                    == _bucket_key(
-                        BUCKET_TYPE_IP_ACCOUNT,
-                        _hash_identifier(
-                            settings.rate_limit_key,
-                            _normalize_ip_and_account(ip, username),
-                        ),
-                    )
-                )
+                .filter(RateLimitBucket.bucket_key == ip_bkey)
                 .first()
             )
-            assert row is not None
-            assert row.attempt_count == settings.login_rate_limit_attempts - 1
-            assert row.blocked_until is None
+            assert ip_row is not None, "IP bucket should exist"
+            assert ip_row.attempt_count == settings.login_rate_limit_attempts
+            assert ip_row.window_start == window_start
+            assert ip_row.blocked_until == blocked_until
         finally:
             db.close()
 
-        # Multiple workers increment concurrently — one crosses threshold
-        num_workers = 3
-        barrier = threading.Barrier(num_workers)
-
-        with ThreadPoolExecutor(max_workers=num_workers) as executor:
-            futures = [
-                executor.submit(
-                    _concurrent_record_failed_login, ip, username, barrier
-                )
-                for _ in range(num_workers)
-            ]
-            for future in futures:
-                future.result()
-
-        # Bucket should be blocked
-        assert is_rate_limited(ip, username) is True
-
-        # Verify blocked_until is set and not extended
+        # Account bucket should NOT have been created (rolled back)
         db = SessionLocal()
         try:
-            row = (
+            account_row = (
                 db.query(RateLimitBucket)
-                .filter(
-                    RateLimitBucket.bucket_key
-                    == _bucket_key(
-                        BUCKET_TYPE_IP_ACCOUNT,
-                        _hash_identifier(
-                            settings.rate_limit_key,
-                            _normalize_ip_and_account(ip, username),
-                        ),
-                    )
-                )
+                .filter(RateLimitBucket.bucket_key == account_bkey)
                 .first()
             )
-            assert row is not None
-            assert row.blocked_until is not None
-            assert row.blocked_until > utc_now()
-            # Attempt count should be at threshold, not incremented past it
-            # by blocked workers
-            assert row.attempt_count >= settings.login_rate_limit_attempts
+            assert account_row is None, (
+                f"Account bucket should not exist: {account_row}"
+            )
         finally:
             db.close()
+
+        # Combined bucket should NOT have been created (rolled back)
+        db = SessionLocal()
+        try:
+            combined_row = (
+                db.query(RateLimitBucket)
+                .filter(RateLimitBucket.bucket_key == combined_bkey)
+                .first()
+            )
+            assert combined_row is None, (
+                f"Combined bucket should not exist: {combined_row}"
+            )
+        finally:
+            db.close()
+
+        # is_rate_limited should still be True
+        assert is_rate_limited(ip, blocked_user) is True
+
+        # get_max_blocked_until should return the original deadline (not extended)
+        max_blocked = get_max_blocked_until(ip, blocked_user)
+        assert max_blocked == blocked_until
 
     # --- Test 3: Fixed-window preservation ---
 

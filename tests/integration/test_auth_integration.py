@@ -2086,6 +2086,8 @@ def _get_all_bucket_keys(ip: str, username: str):
         BUCKET_TYPE_IP_ACCOUNT,
         _bucket_key,
         _hash_identifier,
+        _normalize_account,
+        _normalize_ip,
     )
     from tacticfoundry.core.config import settings
 

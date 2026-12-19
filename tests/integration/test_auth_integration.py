@@ -2368,7 +2368,6 @@ class TestRateLimitNoActiveBlockExtension:
         self, db_session, ip, username, before_state
     ):
         """Assert all bucket state fields are unchanged."""
-        from tacticfoundry.auth.rate_limiter import _get_all_bucket_keys
         from tacticfoundry.db.models import RateLimitBucket
 
         after_state = self._capture_bucket_state(db_session, ip, username)

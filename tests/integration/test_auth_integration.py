@@ -882,6 +882,7 @@ class TestRateLimitWindowAndLockout:
 
         After block expires, window hasn't expired. Counter is at
         threshold. One more attempt immediately re-blocks.
+        All three buckets must have block expired but window active.
         """
         from tacticfoundry.auth.rate_limiter import (
             clear_rate_limit,
@@ -908,7 +909,7 @@ class TestRateLimitWindowAndLockout:
         assert is_rate_limited(ip, username) is True
 
         # Manually set blocked_until to past (block expired)
-        # but window hasn't expired
+        # but window hasn't expired — on ALL three buckets
         ident_hash = _hash_identifier(
             settings.rate_limit_key,
             _normalize_ip_and_account(ip, username),
@@ -917,10 +918,14 @@ class TestRateLimitWindowAndLockout:
 
         db = SessionLocal()
         try:
-            row = db.query(RateLimitBucket).filter(
-                RateLimitBucket.bucket_key == bkey
-            ).first()
-            row.blocked_until = utc_now() - timedelta(seconds=10)
+            for btype in (BUCKET_TYPE_IP, BUCKET_TYPE_ACCOUNT,
+                          BUCKET_TYPE_IP_ACCOUNT):
+                bkey_t = _bucket_key(btype, ident_hash)
+                row = db.query(RateLimitBucket).filter(
+                    RateLimitBucket.bucket_key == bkey_t
+                ).first()
+                if row:
+                    row.blocked_until = utc_now() - timedelta(seconds=10)
             db.commit()
         finally:
             db.close()
@@ -934,6 +939,8 @@ class TestRateLimitWindowAndLockout:
         """Block duration (900s) equal to window (900s).
 
         When both expire simultaneously, counter resets to 0.
+        All three buckets must be expired for is_rate_limited() to
+        return False.
         """
         from tacticfoundry.auth.rate_limiter import (
             clear_rate_limit,
@@ -956,8 +963,7 @@ class TestRateLimitWindowAndLockout:
                                   attempts=5, blocked_for_seconds=900,
                                   window_start_offset=0)
 
-        # Set blocked_until to past and window_start to past
-        # (both expired simultaneously)
+        # Expire block AND window on ALL three buckets
         ident_hash = _hash_identifier(
             settings.rate_limit_key,
             _normalize_ip_and_account(ip, username),
@@ -966,11 +972,16 @@ class TestRateLimitWindowAndLockout:
 
         db = SessionLocal()
         try:
-            row = db.query(RateLimitBucket).filter(
-                RateLimitBucket.bucket_key == bkey
-            ).first()
-            row.blocked_until = utc_now() - timedelta(seconds=10)
-            row.window_start = utc_now() - timedelta(seconds=1000)
+            # Set all three buckets' block/window to past
+            for btype in (BUCKET_TYPE_IP, BUCKET_TYPE_ACCOUNT,
+                          BUCKET_TYPE_IP_ACCOUNT):
+                bkey_t = _bucket_key(btype, ident_hash)
+                row = db.query(RateLimitBucket).filter(
+                    RateLimitBucket.bucket_key == bkey_t
+                ).first()
+                if row:
+                    row.blocked_until = utc_now() - timedelta(seconds=10)
+                    row.window_start = utc_now() - timedelta(seconds=1000)
             db.commit()
         finally:
             db.close()
@@ -986,6 +997,8 @@ class TestRateLimitWindowAndLockout:
         """Block duration (1800s) longer than window (900s).
 
         When block expires, window has long expired, so counter resets.
+        All three buckets must be expired for is_rate_limited() to
+        return False.
         """
         from tacticfoundry.auth.rate_limiter import (
             clear_rate_limit,
@@ -1008,8 +1021,7 @@ class TestRateLimitWindowAndLockout:
                                   attempts=5, blocked_for_seconds=1800,
                                   window_start_offset=0)
 
-        # Set blocked_until to past (block expired long ago)
-        # Window also expired long ago
+        # Set blocked_until and window_start to past on ALL three buckets
         ident_hash = _hash_identifier(
             settings.rate_limit_key,
             _normalize_ip_and_account(ip, username),
@@ -1018,11 +1030,15 @@ class TestRateLimitWindowAndLockout:
 
         db = SessionLocal()
         try:
-            row = db.query(RateLimitBucket).filter(
-                RateLimitBucket.bucket_key == bkey
-            ).first()
-            row.blocked_until = utc_now() - timedelta(seconds=1000)
-            row.window_start = utc_now() - timedelta(seconds=2000)
+            for btype in (BUCKET_TYPE_IP, BUCKET_TYPE_ACCOUNT,
+                          BUCKET_TYPE_IP_ACCOUNT):
+                bkey_t = _bucket_key(btype, ident_hash)
+                row = db.query(RateLimitBucket).filter(
+                    RateLimitBucket.bucket_key == bkey_t
+                ).first()
+                if row:
+                    row.blocked_until = utc_now() - timedelta(seconds=1000)
+                    row.window_start = utc_now() - timedelta(seconds=2000)
             db.commit()
         finally:
             db.close()
@@ -1031,7 +1047,11 @@ class TestRateLimitWindowAndLockout:
         assert is_rate_limited(ip, username) is False
 
     def test_expired_blocked_until(self, db_session):
-        """blocked_until in the past → not blocked."""
+        """blocked_until in the past but window hasn't expired → blocked.
+
+        Block expired on all three buckets, but attempt window hasn't
+        expired → counter still at threshold → still blocked.
+        """
         from tacticfoundry.auth.rate_limiter import (
             clear_rate_limit,
             is_rate_limited,
@@ -1048,7 +1068,7 @@ class TestRateLimitWindowAndLockout:
         username = "expired_block_user"
         clear_rate_limit(username)
 
-        # Create blocked bucket, then set blocked_until to past
+        # Create blocked bucket, then set blocked_until to past on ALL buckets
         self._make_blocked_bucket(db_session, ip, username,
                                   attempts=5, blocked_for_seconds=900,
                                   window_start_offset=0)
@@ -1061,19 +1081,23 @@ class TestRateLimitWindowAndLockout:
 
         db = SessionLocal()
         try:
-            row = db.query(RateLimitBucket).filter(
-                RateLimitBucket.bucket_key == bkey
-            ).first()
-            row.blocked_until = utc_now() - timedelta(seconds=60)
+            for btype in (BUCKET_TYPE_IP, BUCKET_TYPE_ACCOUNT,
+                          BUCKET_TYPE_IP_ACCOUNT):
+                bkey_t = _bucket_key(btype, ident_hash)
+                row = db.query(RateLimitBucket).filter(
+                    RateLimitBucket.bucket_key == bkey_t
+                ).first()
+                if row:
+                    row.blocked_until = utc_now() - timedelta(seconds=60)
             db.commit()
         finally:
             db.close()
 
-        # Block expired → not blocked (counter at threshold though)
+        # Block expired but window hasn't → counter at threshold → blocked
         assert is_rate_limited(ip, username) is True
 
     def test_expired_attempt_window(self, db_session):
-        """window_start in the past → counter resets."""
+        """window_start in the past → counter resets on all buckets."""
         from tacticfoundry.auth.rate_limiter import (
             clear_rate_limit,
             is_rate_limited,
@@ -1090,7 +1114,7 @@ class TestRateLimitWindowAndLockout:
         username = "expired_window_user"
         clear_rate_limit(username)
 
-        # Create blocked bucket, then set window_start to past
+        # Create blocked bucket, then set window_start to past on ALL buckets
         self._make_blocked_bucket(db_session, ip, username,
                                   attempts=5, blocked_for_seconds=900,
                                   window_start_offset=0)
@@ -1103,11 +1127,15 @@ class TestRateLimitWindowAndLockout:
 
         db = SessionLocal()
         try:
-            row = db.query(RateLimitBucket).filter(
-                RateLimitBucket.bucket_key == bkey
-            ).first()
-            row.window_start = utc_now() - timedelta(seconds=1000)
-            row.blocked_until = None
+            for btype in (BUCKET_TYPE_IP, BUCKET_TYPE_ACCOUNT,
+                          BUCKET_TYPE_IP_ACCOUNT):
+                bkey_t = _bucket_key(btype, ident_hash)
+                row = db.query(RateLimitBucket).filter(
+                    RateLimitBucket.bucket_key == bkey_t
+                ).first()
+                if row:
+                    row.window_start = utc_now() - timedelta(seconds=1000)
+                    row.blocked_until = None
             db.commit()
         finally:
             db.close()
@@ -1124,6 +1152,7 @@ class TestRateLimitWindowAndLockout:
 
         After block expires but window hasn't, counter is at threshold.
         Each attempt immediately re-blocks.
+        All three buckets must have block expired but window active.
         """
         from tacticfoundry.auth.rate_limiter import (
             clear_rate_limit,
@@ -1146,7 +1175,7 @@ class TestRateLimitWindowAndLockout:
                                   attempts=5, blocked_for_seconds=900,
                                   window_start_offset=0)
 
-        # Expire block but not window
+        # Expire block but not window on ALL three buckets
         ident_hash = _hash_identifier(
             settings.rate_limit_key,
             _normalize_ip_and_account(ip, username),
@@ -1155,10 +1184,14 @@ class TestRateLimitWindowAndLockout:
 
         db = SessionLocal()
         try:
-            row = db.query(RateLimitBucket).filter(
-                RateLimitBucket.bucket_key == bkey
-            ).first()
-            row.blocked_until = utc_now() - timedelta(seconds=10)
+            for btype in (BUCKET_TYPE_IP, BUCKET_TYPE_ACCOUNT,
+                          BUCKET_TYPE_IP_ACCOUNT):
+                bkey_t = _bucket_key(btype, ident_hash)
+                row = db.query(RateLimitBucket).filter(
+                    RateLimitBucket.bucket_key == bkey_t
+                ).first()
+                if row:
+                    row.blocked_until = utc_now() - timedelta(seconds=10)
             db.commit()
         finally:
             db.close()
@@ -1176,6 +1209,7 @@ class TestRateLimitWindowAndLockout:
 
         After both block and window expire, user can try again
         from scratch (counter starts at 0).
+        All three buckets must be expired.
         """
         from tacticfoundry.auth.rate_limiter import (
             clear_rate_limit,
@@ -1198,7 +1232,7 @@ class TestRateLimitWindowAndLockout:
                                   attempts=5, blocked_for_seconds=900,
                                   window_start_offset=0)
 
-        # Expire both block and window
+        # Expire both block and window on ALL three buckets
         ident_hash = _hash_identifier(
             settings.rate_limit_key,
             _normalize_ip_and_account(ip, username),
@@ -1207,11 +1241,15 @@ class TestRateLimitWindowAndLockout:
 
         db = SessionLocal()
         try:
-            row = db.query(RateLimitBucket).filter(
-                RateLimitBucket.bucket_key == bkey
-            ).first()
-            row.blocked_until = utc_now() - timedelta(seconds=100)
-            row.window_start = utc_now() - timedelta(seconds=1000)
+            for btype in (BUCKET_TYPE_IP, BUCKET_TYPE_ACCOUNT,
+                          BUCKET_TYPE_IP_ACCOUNT):
+                bkey_t = _bucket_key(btype, ident_hash)
+                row = db.query(RateLimitBucket).filter(
+                    RateLimitBucket.bucket_key == bkey_t
+                ).first()
+                if row:
+                    row.blocked_until = utc_now() - timedelta(seconds=100)
+                    row.window_start = utc_now() - timedelta(seconds=1000)
             db.commit()
         finally:
             db.close()
@@ -2135,6 +2173,7 @@ class TestAccountLockoutDoS:
 
         Attacker locks out account, then after block+window expire,
         legitimate user can log in again.
+        All three buckets must be expired for recovery.
         """
         from tacticfoundry.auth.rate_limiter import (
             clear_rate_limit,
@@ -2158,7 +2197,7 @@ class TestAccountLockoutDoS:
 
         assert is_rate_limited(ip, username) is True
 
-        # Expire both block and window
+        # Expire both block and window on ALL three buckets
         ident_hash = _hash_identifier(
             settings.rate_limit_key,
             _normalize_ip_and_account(ip, username),
@@ -2167,11 +2206,15 @@ class TestAccountLockoutDoS:
 
         db = SessionLocal()
         try:
-            row = db.query(RateLimitBucket).filter(
-                RateLimitBucket.bucket_key == bkey
-            ).first()
-            row.blocked_until = utc_now() - timedelta(seconds=200)
-            row.window_start = utc_now() - timedelta(seconds=2000)
+            for btype in (BUCKET_TYPE_IP, BUCKET_TYPE_ACCOUNT,
+                          BUCKET_TYPE_IP_ACCOUNT):
+                bkey_t = _bucket_key(btype, ident_hash)
+                row = db.query(RateLimitBucket).filter(
+                    RateLimitBucket.bucket_key == bkey_t
+                ).first()
+                if row:
+                    row.blocked_until = utc_now() - timedelta(seconds=200)
+                    row.window_start = utc_now() - timedelta(seconds=2000)
             db.commit()
         finally:
             db.close()
@@ -2182,8 +2225,10 @@ class TestAccountLockoutDoS:
     def test_ip_detection_preserved_during_account_lockout(self, db_session):
         """IP detection works independently of account lockout.
 
-        Even when account is locked, IP bucket still tracks
-        per-IP activity independently.
+        Tests three scenarios:
+        1. Account-level: multiple IPs attack one account → account bucket blocks
+        2. Unrelated account: fresh IP + fresh account not blocked by account bucket
+        3. IP-level: one IP reaching threshold blocks across all usernames
         """
         from tacticfoundry.auth.rate_limiter import (
             clear_rate_limit,
@@ -2194,30 +2239,39 @@ class TestAccountLockoutDoS:
         ip = "10.0.1.10"
         locked_user = "locked_user"
         other_user = "other_user"
+        fresh_ip = "10.0.1.99"
         clear_rate_limit(locked_user)
         clear_rate_limit(other_user)
 
-        # Lock out locked_user from this IP
+        # --- IP-LEVEL: One IP reaching threshold blocks all usernames ---
+        # Record threshold attempts from this IP for one user
         for _ in range(settings.login_rate_limit_attempts):
             record_failed_login(ip, locked_user)
 
+        # IP bucket now blocks all users from this IP (including other_user)
         assert is_rate_limited(ip, locked_user) is True
-
-        # But other_user from same IP is NOT blocked by account lockout
-        # (account lockout is per-account, not per-IP)
-        assert is_rate_limited(ip, other_user) is False
-
-        # However, IP bucket counts all attempts from this IP
-        # So after enough attempts from other_user, IP bucket blocks too
-        for _ in range(settings.login_rate_limit_attempts):
-            record_failed_login(ip, other_user)
-
         assert is_rate_limited(ip, other_user) is True
+
+        # --- ACCOUNT-LEVEL: Multiple IPs attack one account ---
+        # Reset and use multiple IPs against same account
+        clear_rate_limit("dos_account_test")
+        account_ips = ["10.0.0.1", "10.0.0.2", "10.0.0.3",
+                       "10.0.0.4", "10.0.0.5"]
+        for aip in account_ips:
+            for _ in range(settings.login_rate_limit_attempts):
+                record_failed_login(aip, "dos_account_test")
+        # Account bucket blocked even from a fresh IP
+        assert is_rate_limited(fresh_ip, "dos_account_test") is True
+
+        # --- UNRELATED ACCOUNT: Fresh IP + fresh account not blocked ---
+        # A different account from a fresh IP should not be blocked
+        assert is_rate_limited(fresh_ip, "unrelated_account") is False
 
     def test_no_indefinite_account_lockout(self, db_session):
         """Account lockout is time-bounded, not indefinite.
 
         After block + window expire, account is fully functional again.
+        All three buckets must be expired for recovery.
         """
         from tacticfoundry.auth.rate_limiter import (
             clear_rate_limit,
@@ -2241,7 +2295,7 @@ class TestAccountLockoutDoS:
 
         assert is_rate_limited(ip, username) is True
 
-        # Expire both block and window
+        # Expire both block and window on ALL three buckets
         ident_hash = _hash_identifier(
             settings.rate_limit_key,
             _normalize_ip_and_account(ip, username),
@@ -2250,11 +2304,15 @@ class TestAccountLockoutDoS:
 
         db = SessionLocal()
         try:
-            row = db.query(RateLimitBucket).filter(
-                RateLimitBucket.bucket_key == bkey
-            ).first()
-            row.blocked_until = utc_now() - timedelta(seconds=500)
-            row.window_start = utc_now() - timedelta(seconds=2000)
+            for btype in (BUCKET_TYPE_IP, BUCKET_TYPE_ACCOUNT,
+                          BUCKET_TYPE_IP_ACCOUNT):
+                bkey_t = _bucket_key(btype, ident_hash)
+                row = db.query(RateLimitBucket).filter(
+                    RateLimitBucket.bucket_key == bkey_t
+                ).first()
+                if row:
+                    row.blocked_until = utc_now() - timedelta(seconds=500)
+                    row.window_start = utc_now() - timedelta(seconds=2000)
             db.commit()
         finally:
             db.close()

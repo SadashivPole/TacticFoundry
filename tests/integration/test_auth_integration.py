@@ -964,27 +964,18 @@ class TestRateLimitWindowAndLockout:
                                   window_start_offset=0)
 
         # Expire block AND window on ALL three buckets
-        ident_hash = _hash_identifier(
-            settings.rate_limit_key,
-            _normalize_ip_and_account(ip, username),
-        )
-        bkey = _bucket_key(BUCKET_TYPE_IP_ACCOUNT, ident_hash)
-
-        db = SessionLocal()
-        try:
-            # Set all three buckets' block/window to past
-            for btype in (BUCKET_TYPE_IP, BUCKET_TYPE_ACCOUNT,
-                          BUCKET_TYPE_IP_ACCOUNT):
-                bkey_t = _bucket_key(btype, ident_hash)
+        for btype, bkey_t in _get_all_bucket_keys(ip, username):
+            db = SessionLocal()
+            try:
                 row = db.query(RateLimitBucket).filter(
                     RateLimitBucket.bucket_key == bkey_t
                 ).first()
                 if row:
                     row.blocked_until = utc_now() - timedelta(seconds=10)
                     row.window_start = utc_now() - timedelta(seconds=1000)
-            db.commit()
-        finally:
-            db.close()
+                db.commit()
+            finally:
+                db.close()
 
         # Both expired → counter reset, not blocked
         assert is_rate_limited(ip, username) is False
@@ -1022,26 +1013,18 @@ class TestRateLimitWindowAndLockout:
                                   window_start_offset=0)
 
         # Set blocked_until and window_start to past on ALL three buckets
-        ident_hash = _hash_identifier(
-            settings.rate_limit_key,
-            _normalize_ip_and_account(ip, username),
-        )
-        bkey = _bucket_key(BUCKET_TYPE_IP_ACCOUNT, ident_hash)
-
-        db = SessionLocal()
-        try:
-            for btype in (BUCKET_TYPE_IP, BUCKET_TYPE_ACCOUNT,
-                          BUCKET_TYPE_IP_ACCOUNT):
-                bkey_t = _bucket_key(btype, ident_hash)
+        for btype, bkey_t in _get_all_bucket_keys(ip, username):
+            db = SessionLocal()
+            try:
                 row = db.query(RateLimitBucket).filter(
                     RateLimitBucket.bucket_key == bkey_t
                 ).first()
                 if row:
                     row.blocked_until = utc_now() - timedelta(seconds=1000)
                     row.window_start = utc_now() - timedelta(seconds=2000)
-            db.commit()
-        finally:
-            db.close()
+                db.commit()
+            finally:
+                db.close()
 
         # Both expired → counter reset, not blocked
         assert is_rate_limited(ip, username) is False
@@ -1073,25 +1056,17 @@ class TestRateLimitWindowAndLockout:
                                   attempts=5, blocked_for_seconds=900,
                                   window_start_offset=0)
 
-        ident_hash = _hash_identifier(
-            settings.rate_limit_key,
-            _normalize_ip_and_account(ip, username),
-        )
-        bkey = _bucket_key(BUCKET_TYPE_IP_ACCOUNT, ident_hash)
-
-        db = SessionLocal()
-        try:
-            for btype in (BUCKET_TYPE_IP, BUCKET_TYPE_ACCOUNT,
-                          BUCKET_TYPE_IP_ACCOUNT):
-                bkey_t = _bucket_key(btype, ident_hash)
+        for btype, bkey_t in _get_all_bucket_keys(ip, username):
+            db = SessionLocal()
+            try:
                 row = db.query(RateLimitBucket).filter(
                     RateLimitBucket.bucket_key == bkey_t
                 ).first()
                 if row:
                     row.blocked_until = utc_now() - timedelta(seconds=60)
-            db.commit()
-        finally:
-            db.close()
+                db.commit()
+            finally:
+                db.close()
 
         # Block expired but window hasn't → counter at threshold → blocked
         assert is_rate_limited(ip, username) is True
@@ -1119,26 +1094,18 @@ class TestRateLimitWindowAndLockout:
                                   attempts=5, blocked_for_seconds=900,
                                   window_start_offset=0)
 
-        ident_hash = _hash_identifier(
-            settings.rate_limit_key,
-            _normalize_ip_and_account(ip, username),
-        )
-        bkey = _bucket_key(BUCKET_TYPE_IP_ACCOUNT, ident_hash)
-
-        db = SessionLocal()
-        try:
-            for btype in (BUCKET_TYPE_IP, BUCKET_TYPE_ACCOUNT,
-                          BUCKET_TYPE_IP_ACCOUNT):
-                bkey_t = _bucket_key(btype, ident_hash)
+        for btype, bkey_t in _get_all_bucket_keys(ip, username):
+            db = SessionLocal()
+            try:
                 row = db.query(RateLimitBucket).filter(
                     RateLimitBucket.bucket_key == bkey_t
                 ).first()
                 if row:
                     row.window_start = utc_now() - timedelta(seconds=1000)
                     row.blocked_until = None
-            db.commit()
-        finally:
-            db.close()
+                db.commit()
+            finally:
+                db.close()
 
         # Window expired → counter reset, not blocked
         assert is_rate_limited(ip, username) is False
@@ -1176,25 +1143,17 @@ class TestRateLimitWindowAndLockout:
                                   window_start_offset=0)
 
         # Expire block but not window on ALL three buckets
-        ident_hash = _hash_identifier(
-            settings.rate_limit_key,
-            _normalize_ip_and_account(ip, username),
-        )
-        bkey = _bucket_key(BUCKET_TYPE_IP_ACCOUNT, ident_hash)
-
-        db = SessionLocal()
-        try:
-            for btype in (BUCKET_TYPE_IP, BUCKET_TYPE_ACCOUNT,
-                          BUCKET_TYPE_IP_ACCOUNT):
-                bkey_t = _bucket_key(btype, ident_hash)
+        for btype, bkey_t in _get_all_bucket_keys(ip, username):
+            db = SessionLocal()
+            try:
                 row = db.query(RateLimitBucket).filter(
                     RateLimitBucket.bucket_key == bkey_t
                 ).first()
                 if row:
                     row.blocked_until = utc_now() - timedelta(seconds=10)
-            db.commit()
-        finally:
-            db.close()
+                db.commit()
+            finally:
+                db.close()
 
         # First attempt after block expiry → re-blocks immediately
         record_failed_login(ip, username)
@@ -1233,26 +1192,18 @@ class TestRateLimitWindowAndLockout:
                                   window_start_offset=0)
 
         # Expire both block and window on ALL three buckets
-        ident_hash = _hash_identifier(
-            settings.rate_limit_key,
-            _normalize_ip_and_account(ip, username),
-        )
-        bkey = _bucket_key(BUCKET_TYPE_IP_ACCOUNT, ident_hash)
-
-        db = SessionLocal()
-        try:
-            for btype in (BUCKET_TYPE_IP, BUCKET_TYPE_ACCOUNT,
-                          BUCKET_TYPE_IP_ACCOUNT):
-                bkey_t = _bucket_key(btype, ident_hash)
+        for btype, bkey_t in _get_all_bucket_keys(ip, username):
+            db = SessionLocal()
+            try:
                 row = db.query(RateLimitBucket).filter(
                     RateLimitBucket.bucket_key == bkey_t
                 ).first()
                 if row:
                     row.blocked_until = utc_now() - timedelta(seconds=100)
                     row.window_start = utc_now() - timedelta(seconds=1000)
-            db.commit()
-        finally:
-            db.close()
+                db.commit()
+            finally:
+                db.close()
 
         # Both expired → counter reset, not blocked
         assert is_rate_limited(ip, username) is False
@@ -2121,6 +2072,41 @@ def _normalize_ip_and_account(ip: str, username: str) -> str:
     return _normalize_ip(ip) + _normalize_account(username)
 
 
+def _get_all_bucket_keys(ip: str, username: str):
+    """Return all three (bucket_type, bucket_key) pairs for an (ip, username).
+
+    Each bucket type uses a different identifier hash:
+    - IP: hash(_normalize_ip(ip))
+    - Account: hash(_normalize_account(username))
+    - Combined: hash(_normalize_ip(ip) + _normalize_account(username))
+    """
+    from tacticfoundry.auth.rate_limiter import (
+        BUCKET_TYPE_IP,
+        BUCKET_TYPE_ACCOUNT,
+        BUCKET_TYPE_IP_ACCOUNT,
+        _bucket_key,
+        _hash_identifier,
+    )
+    from tacticfoundry.core.config import settings
+
+    ip_hash = _hash_identifier(settings.rate_limit_key, _normalize_ip(ip))
+    account_hash = _hash_identifier(
+        settings.rate_limit_key, _normalize_account(username)
+    )
+    combined_hash = _hash_identifier(
+        settings.rate_limit_key, _normalize_ip_and_account(ip, username)
+    )
+
+    return [
+        (BUCKET_TYPE_IP, _bucket_key(BUCKET_TYPE_IP, ip_hash)),
+        (BUCKET_TYPE_ACCOUNT, _bucket_key(BUCKET_TYPE_ACCOUNT, account_hash)),
+        (
+            BUCKET_TYPE_IP_ACCOUNT,
+            _bucket_key(BUCKET_TYPE_IP_ACCOUNT, combined_hash),
+        ),
+    ]
+
+
 @pytest.mark.integration
 class TestAccountLockoutDoS:
     """Tests for account lockout denial-of-service review (Task 5).
@@ -2198,26 +2184,18 @@ class TestAccountLockoutDoS:
         assert is_rate_limited(ip, username) is True
 
         # Expire both block and window on ALL three buckets
-        ident_hash = _hash_identifier(
-            settings.rate_limit_key,
-            _normalize_ip_and_account(ip, username),
-        )
-        bkey = _bucket_key(BUCKET_TYPE_IP_ACCOUNT, ident_hash)
-
-        db = SessionLocal()
-        try:
-            for btype in (BUCKET_TYPE_IP, BUCKET_TYPE_ACCOUNT,
-                          BUCKET_TYPE_IP_ACCOUNT):
-                bkey_t = _bucket_key(btype, ident_hash)
+        for btype, bkey_t in _get_all_bucket_keys(ip, username):
+            db = SessionLocal()
+            try:
                 row = db.query(RateLimitBucket).filter(
                     RateLimitBucket.bucket_key == bkey_t
                 ).first()
                 if row:
                     row.blocked_until = utc_now() - timedelta(seconds=200)
                     row.window_start = utc_now() - timedelta(seconds=2000)
-            db.commit()
-        finally:
-            db.close()
+                db.commit()
+            finally:
+                db.close()
 
         # Account recovered — can try again
         assert is_rate_limited(ip, username) is False
@@ -2296,26 +2274,18 @@ class TestAccountLockoutDoS:
         assert is_rate_limited(ip, username) is True
 
         # Expire both block and window on ALL three buckets
-        ident_hash = _hash_identifier(
-            settings.rate_limit_key,
-            _normalize_ip_and_account(ip, username),
-        )
-        bkey = _bucket_key(BUCKET_TYPE_IP_ACCOUNT, ident_hash)
-
-        db = SessionLocal()
-        try:
-            for btype in (BUCKET_TYPE_IP, BUCKET_TYPE_ACCOUNT,
-                          BUCKET_TYPE_IP_ACCOUNT):
-                bkey_t = _bucket_key(btype, ident_hash)
+        for btype, bkey_t in _get_all_bucket_keys(ip, username):
+            db = SessionLocal()
+            try:
                 row = db.query(RateLimitBucket).filter(
                     RateLimitBucket.bucket_key == bkey_t
                 ).first()
                 if row:
                     row.blocked_until = utc_now() - timedelta(seconds=500)
                     row.window_start = utc_now() - timedelta(seconds=2000)
-            db.commit()
-        finally:
-            db.close()
+                db.commit()
+            finally:
+                db.close()
 
         # Account fully recovered — no indefinite lockout
         assert is_rate_limited(ip, username) is False

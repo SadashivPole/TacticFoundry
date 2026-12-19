@@ -136,7 +136,7 @@ def _upsert_bucket_in_txn(
         # No existing row — create via INSERT ... ON CONFLICT for atomicity.
         # Multiple workers can reach this path simultaneously. The conflict
         # update must obey lockout and fixed-window rules.
-        from sqlalchemy import case
+        from sqlalchemy import and_, case
         from sqlalchemy.dialects.postgresql import insert
 
         window_expired = (
@@ -144,8 +144,9 @@ def _upsert_bucket_in_txn(
             + timedelta(seconds=settings.login_rate_limit_window_seconds)
             < now
         )
-        is_blocked = RateLimitBucket.blocked_until.isnot(None).and_(
-            RateLimitBucket.blocked_until > now
+        is_blocked = and_(
+            RateLimitBucket.blocked_until.isnot(None),
+            RateLimitBucket.blocked_until > now,
         )
 
         stmt = (

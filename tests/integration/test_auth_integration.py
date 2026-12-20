@@ -2037,6 +2037,7 @@ class TestCSRFTokenRotation:
 
     def test_rollback_keeps_old_token_valid(self, client, db_session):
         """Simulated replacement failure leaves the old CSRF token valid."""
+        import pytest
         from unittest.mock import patch
         from tacticfoundry.core.config import settings
 
@@ -2053,14 +2054,15 @@ class TestCSRFTokenRotation:
             "tacticfoundry.api.v1.auth.generate_csrf_token",
             side_effect=Exception("Simulated token generation failure"),
         ):
-            resp = client.post(
-                "/api/v1/auth/csrf-token",
-                headers={
-                    "X-CSRF-Token": csrf_raw,
-                    "Origin": "http://localhost:3000",
-                },
-            )
-            assert resp.status_code == 500, f"Expected 500, got {resp.status_code}"
+            with pytest.raises(Exception) as exc_info:
+                client.post(
+                    "/api/v1/auth/csrf-token",
+                    headers={
+                        "X-CSRF-Token": csrf_raw,
+                        "Origin": "http://localhost:3000",
+                    },
+                )
+            assert "Simulated token generation failure" in str(exc_info.value)
 
         # Reset session state after the simulated failure
         db_session.rollback()

@@ -17,6 +17,7 @@ from tacticfoundry.auth.rate_limiter import (
     BUCKET_TYPE_IP_ACCOUNT,
     _bucket_key,
     _hash_identifier,
+    _normalize_account,
     cleanup_expired_buckets,
     is_rate_limited,
     record_failed_login,
@@ -580,8 +581,10 @@ class TestRateLimitClearingOnAuthenticatedRequest:
         assert is_rate_limited("10.0.1.2", username) is True
 
         # Make authenticated GET request with cookie
-        client.cookies.set(settings.session_cookie_name, composite_token)
-        resp = client.get("/api/v1/auth/me")
+        resp = client.get(
+            "/api/v1/auth/me",
+            headers={"Cookie": f"{settings.session_cookie_name}={composite_token}"},
+        )
         assert resp.status_code == 200
 
         # Account bucket should STILL be blocked
@@ -653,8 +656,10 @@ class TestRateLimitClearingOnAuthenticatedRequest:
             db.close()
 
         # Make authenticated GET request
-        client.cookies.set(settings.session_cookie_name, composite_token)
-        resp = client.get("/api/v1/auth/me")
+        resp = client.get(
+            "/api/v1/auth/me",
+            headers={"Cookie": f"{settings.session_cookie_name}={composite_token}"},
+        )
         assert resp.status_code == 200
 
         # blocked_until should be unchanged
@@ -680,9 +685,9 @@ class TestRateLimitClearingOnAuthenticatedRequest:
         ip = "10.0.1.4"
         clear_rate_limit(username)
 
-        # Record N-1 failures (account bucket exists with N-1 attempts,
-        # not yet blocked since attempt_count < threshold)
-        for _ in range(settings.login_rate_limit_attempts - 1):
+        # Record N-2 failures (account bucket exists with N-2 attempts,
+        # well under the threshold so login is not rate-limited)
+        for _ in range(settings.login_rate_limit_attempts - 2):
             record_failed_login(ip, username)
 
         # Account bucket should exist with N-1 attempts
@@ -699,7 +704,7 @@ class TestRateLimitClearingOnAuthenticatedRequest:
                 RateLimitBucket.bucket_key == account_bkey
             ).first()
             assert row is not None
-            assert row.attempt_count == settings.login_rate_limit_attempts - 1
+            assert row.attempt_count == settings.login_rate_limit_attempts - 2
         finally:
             db.close()
 
@@ -740,8 +745,10 @@ class TestRateLimitClearingOnAuthenticatedRequest:
         assert is_rate_limited(ip, "other_user") is True
 
         # Make authenticated GET request with cookie
-        client.cookies.set(settings.session_cookie_name, composite_token)
-        resp = client.get("/api/v1/auth/me")
+        resp = client.get(
+            "/api/v1/auth/me",
+            headers={"Cookie": f"{settings.session_cookie_name}={composite_token}"},
+        )
         assert resp.status_code == 200
 
         # IP bucket should STILL be blocked

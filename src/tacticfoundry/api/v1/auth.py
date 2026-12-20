@@ -46,6 +46,7 @@ from tacticfoundry.auth.dependencies import (
 )
 from tacticfoundry.auth.rate_limiter import (
     cleanup_expired_buckets,
+    clear_rate_limit,
     get_max_blocked_until,
     is_rate_limited,
     record_failed_login,

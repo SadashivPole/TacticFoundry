@@ -2036,9 +2036,15 @@ class TestCSRFTokenRotation:
         assert csrf_record is not None, "CSRF token should still exist after GET"
 
     def test_rollback_keeps_old_token_valid(self, client, db_session):
-        """Simulated replacement failure leaves the old CSRF token valid."""
+        """Simulated replacement failure leaves the old CSRF token valid.
+
+        Injects a failure AFTER the delete+insert flush but BEFORE the
+        transaction commits, using a SQLAlchemy after_flush event listener.
+        This proves rollback restores a deletion that was already sent to
+        PostgreSQL, not just a pending in-memory change.
+        """
         import pytest
-        from unittest.mock import patch
+        from sqlalchemy import event
         from tacticfoundry.core.config import settings
 
         composite_token, csrf_raw, username = self._make_user_and_session_with_csrf(
@@ -2047,13 +2053,31 @@ class TestCSRFTokenRotation:
 
         client.cookies.set(settings.session_cookie_name, composite_token)
 
-        # Simulate a failure during token generation (after delete, before insert).
-        # Since delete+insert+commit are one transaction, rollback restores
-        # the old CSRF record.
-        with patch(
-            "tacticfoundry.api.v1.auth.generate_csrf_token",
-            side_effect=Exception("Simulated token generation failure"),
-        ):
+        # Capture the old CSRF record's digest before the failed rotation
+        selector = composite_token.split(":")[0]
+        from tacticfoundry.db.models import Session as DBSession, CsrfToken
+        db_session_obj = (
+            db_session.query(DBSession)
+            .filter(DBSession.selector == selector)
+            .first()
+        )
+        old_csrf_record = (
+            db_session.query(CsrfToken)
+            .filter(CsrfToken.session_id == db_session_obj.id)
+            .first()
+        )
+        old_digest = old_csrf_record.token_digest
+
+        # Inject failure after flush but before commit.
+        # The after_flush event fires once SQLAlchemy has sent the DELETE
+        # and INSERT to PostgreSQL but before the transaction is committed.
+        # Raising here forces a rollback of the executed DML.
+        def after_flush_listener(session, flush_context):
+            raise Exception("Simulated failure after flush, before commit")
+
+        event.listen(db_session, "after_flush", after_flush_listener)
+
+        try:
             with pytest.raises(Exception) as exc_info:
                 client.post(
                     "/api/v1/auth/csrf-token",
@@ -2062,9 +2086,11 @@ class TestCSRFTokenRotation:
                         "Origin": "http://localhost:3000",
                     },
                 )
-            assert "Simulated token generation failure" in str(exc_info.value)
+            assert "Simulated failure after flush" in str(exc_info.value)
+        finally:
+            event.remove(db_session, "after_flush", after_flush_listener)
 
-        # Reset session state after the simulated failure
+        # Roll back the session to clear the failed transaction state
         db_session.rollback()
 
         # After rollback, the old CSRF token should still be valid
@@ -2078,13 +2104,7 @@ class TestCSRFTokenRotation:
         assert resp2.status_code == 200, f"Old token should still work after rollback: {resp2.text}"
 
         # Verify exactly one CSRF record exists (the original, not a duplicate)
-        selector = composite_token.split(":")[0]
-        from tacticfoundry.db.models import Session as DBSession, CsrfToken
-        db_session_obj = (
-            db_session.query(DBSession)
-            .filter(DBSession.selector == selector)
-            .first()
-        )
+        db_session.expire_all()
         csrf_records = (
             db_session.query(CsrfToken)
             .filter(CsrfToken.session_id == db_session_obj.id)
@@ -2092,21 +2112,30 @@ class TestCSRFTokenRotation:
         )
         assert len(csrf_records) == 1, f"Expected exactly 1 CSRF record, got {len(csrf_records)}"
 
-    def test_concurrent_rotation_same_token(self, db_session):
-        """Concurrent rotations with same original token: exactly one succeeds.
+        # The surviving record is the original — its digest was unchanged
+        assert csrf_records[0].token_digest == old_digest, (
+            "Original CSRF record digest changed after rollback"
+        )
 
-        Uses independent DB sessions per thread (SQLAlchemy sessions are
-        not thread-safe) to simulate concurrent HTTP requests hitting the
-        rotation endpoint with the same original CSRF token.
+    def test_concurrent_rotation_same_token(self, db_session):
+        """Concurrent rotations via real HTTP endpoint: exactly one succeeds.
+
+        Both requests send HTTP POST to the real POST /api/v1/auth/csrf-token
+        endpoint. Each request gets its own independent SQLAlchemy session via
+        a get_db dependency override that creates a fresh SessionLocal().
+
+        A threading.Barrier ensures both requests start simultaneously so they
+        genuinely contend for the session-row lock (SELECT FOR UPDATE).
         """
+        import threading
         from concurrent.futures import ThreadPoolExecutor, as_completed
-        from tacticfoundry.auth.service import generate_csrf_token, compute_csrf_token_digest
-        from tacticfoundry.core.config import settings
+        from fastapi.testclient import TestClient
+
+        from tacticfoundry.api.app import app
+        from tacticfoundry.api.deps import get_db
         from tacticfoundry.db.base import SessionLocal
         from tacticfoundry.db.models import CsrfToken, Session as DBSession
-        from tacticfoundry.db.models.base import utc_now
-        from datetime import timedelta
-        import hmac
+        from tacticfoundry.auth.service import compute_csrf_token_digest
 
         composite_token, csrf_raw, username = self._make_user_and_session_with_csrf(
             db_session, "h"
@@ -2119,66 +2148,53 @@ class TestCSRFTokenRotation:
         )
         session_id = db_session_obj.id
 
-        def do_rotation():
-            """Each thread uses its own independent DB session."""
-            thread_db = SessionLocal()
-            try:
-                # Lock the session row (blocks until other thread commits)
-                locked_session = (
-                    thread_db.query(DBSession)
-                    .filter(DBSession.id == session_id)
-                    .with_for_update()
-                    .first()
-                )
-                if locked_session is None:
-                    return {"status": "error", "detail": "Session not found"}
+        barrier = threading.Barrier(2)
 
-                # Look up CSRF token under the lock
-                csrf_record = (
-                    thread_db.query(CsrfToken)
-                    .filter(CsrfToken.session_id == locked_session.id)
-                    .first()
-                )
-                if csrf_record is None:
-                    return {"status": "rejected", "detail": "CSRF token not found"}
+        def make_rotating_client():
+            """Create a TestClient whose get_db yields a fresh SessionLocal()."""
 
-                # Validate the submitted CSRF token under the lock
-                expected_digest = compute_csrf_token_digest(csrf_raw)
-                if not hmac.compare_digest(
-                    csrf_record.token_digest, expected_digest
-                ):
-                    return {"status": "rejected", "detail": "Invalid CSRF token"}
+            def override_get_db():
+                db = SessionLocal()
+                try:
+                    yield db
+                finally:
+                    db.close()
 
-                # Atomically replace: delete old, insert new, commit once
-                thread_db.delete(csrf_record)
-                raw_token = generate_csrf_token()
-                token_digest = compute_csrf_token_digest(raw_token)
-                new_record = CsrfToken(
-                    session_id=locked_session.id,
-                    token_digest=token_digest,
-                    expires_at=utc_now()
-                    + timedelta(seconds=settings.session_ttl_seconds),
-                )
-                thread_db.add(new_record)
-                thread_db.commit()
+            app.dependency_overrides[get_db] = override_get_db
+            return TestClient(app)
 
-                return {"status": "success", "token": raw_token}
-            except Exception as e:
-                thread_db.rollback()
-                return {"status": "error", "detail": str(e)}
-            finally:
-                thread_db.close()
+        def do_rotation(client):
+            """Send HTTP POST to the real rotation endpoint."""
+            barrier.wait()  # Synchronize start for genuine lock contention
+            return client.post(
+                "/api/v1/auth/csrf-token",
+                headers={
+                    "Cookie": f"{settings.session_cookie_name}={composite_token}",
+                    "X-CSRF-Token": csrf_raw,
+                    "Origin": "http://localhost:3000",
+                },
+            )
 
-        # Fire two concurrent rotations with the same original CSRF token
-        with ThreadPoolExecutor(max_workers=2) as executor:
-            futures = [executor.submit(do_rotation) for _ in range(2)]
-            results = [f.result() for f in as_completed(futures)]
+        client1 = make_rotating_client()
+        client2 = make_rotating_client()
+
+        try:
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                futures = [
+                    executor.submit(do_rotation, client1),
+                    executor.submit(do_rotation, client2),
+                ]
+                responses = [f.result() for f in as_completed(futures)]
+        finally:
+            # Restore dependency override and clean up clients
+            app.dependency_overrides.pop(get_db, None)
+            client1.close()
+            client2.close()
 
         # Exactly one should succeed, one should be rejected
-        success_count = sum(1 for r in results if r["status"] == "success")
-        rejected_count = sum(1 for r in results if r["status"] == "rejected")
-        assert success_count == 1, f"Expected exactly 1 success, got {success_count}"
-        assert rejected_count == 1, f"Expected exactly 1 rejection, got {rejected_count}"
+        status_codes = [r.status_code for r in responses]
+        assert status_codes.count(200) == 1, f"Expected exactly 1x 200, got {status_codes}"
+        assert status_codes.count(403) == 1, f"Expected exactly 1x 403, got {status_codes}"
 
         # Verify only one active CSRF record remains
         db_session.expire_all()
@@ -2190,11 +2206,23 @@ class TestCSRFTokenRotation:
         assert len(csrf_records) == 1, f"Expected exactly 1 CSRF record, got {len(csrf_records)}"
 
         # The surviving record's digest should match the successful response's token
-        successful_token = next(r["token"] for r in results if r["status"] == "success")
+        successful_response = next(r for r in responses if r.status_code == 200)
+        successful_token = successful_response.json()["csrf_token"]
         expected_digest = compute_csrf_token_digest(successful_token)
         assert csrf_records[0].token_digest == expected_digest, (
             "Surviving CSRF record digest does not match successful response token"
         )
+
+        # The previous token cannot be used again
+        resp_retry = client1.post(
+            "/api/v1/auth/csrf-token",
+            headers={
+                "Cookie": f"{settings.session_cookie_name}={composite_token}",
+                "X-CSRF-Token": csrf_raw,
+                "Origin": "http://localhost:3000",
+            },
+        )
+        assert resp_retry.status_code == 403
 
 
 @pytest.mark.integration

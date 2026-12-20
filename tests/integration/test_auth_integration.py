@@ -1837,9 +1837,16 @@ class TestCSRFTokenRotation:
         from tacticfoundry.auth.service import create_session, create_csrf_token
         from tacticfoundry.db.models import Organization, User, UserOrganization, Session as DBSession
 
-        org = Organization(name="default", display_name=f"CSRF Rot Org {username_suffix}")
-        db_session.add(org)
-        db_session.commit()
+        # Look up existing default org or create it
+        org = (
+            db_session.query(Organization)
+            .filter(Organization.name == "default")
+            .first()
+        )
+        if org is None:
+            org = Organization(name="default", display_name=f"CSRF Rot Org {username_suffix}")
+            db_session.add(org)
+            db_session.commit()
 
         user = User(
             username=f"csrfrot{username_suffix}",
@@ -2052,6 +2059,9 @@ class TestCSRFTokenRotation:
             )
             # The endpoint should return 500 on failure
             assert resp.status_code == 500, f"Expected 500, got {resp.status_code}"
+
+        # Reset session state after the simulated failure
+        db_session.rollback()
 
         # After rollback, the old CSRF token should still be valid
         resp2 = client.post(

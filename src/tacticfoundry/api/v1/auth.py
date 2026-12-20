@@ -22,7 +22,7 @@ CSRF protection:
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hmac
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -58,6 +58,7 @@ from tacticfoundry.auth.service import (
     compute_secret_digest,
     create_csrf_token,
     create_session,
+    generate_csrf_token,
     hash_password,
     revoke_session,
     validate_composite_token,
@@ -348,11 +349,28 @@ def rotate_csrf_token(
             detail="Invalid CSRF token",
         )
 
-    # Atomically replace: delete existing, create new, commit in one txn.
+    # Verify the locked session belongs to the authenticated user.
+    if db_session.user_id != current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Session does not belong to authenticated user",
+        )
+
+    # Atomically replace: delete old CSRF record, insert new one,
+    # commit exactly once while still holding the session row lock.
     db.delete(csrf_record)
+
+    raw_token = generate_csrf_token()
+    token_digest = compute_csrf_token_digest(raw_token)
+    new_csrf_record = CsrfToken(
+        session_id=db_session.id,
+        token_digest=token_digest,
+        expires_at=utc_now()
+        + timedelta(seconds=settings.session_ttl_seconds),
+    )
+    db.add(new_csrf_record)
     db.commit()
 
-    raw_token = create_csrf_token(db, db_session)
     return {"csrf_token": raw_token}
 
 

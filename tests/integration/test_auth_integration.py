@@ -1731,6 +1731,158 @@ class TestLoginCsrfToken:
 
 
 # ============================================================================
+# Logout tests (M3.2.2.6)
+# ============================================================================
+
+
+@pytest.mark.integration
+class TestLogout:
+    """Tests for session revocation via logout."""
+
+    def _make_user_and_login(self, client, db_session, username_suffix):
+        """Create org + user, login via API, return (user, raw_token, session_cookie)."""
+        from tacticfoundry.db.models import Organization, User, UserOrganization
+
+        org = Organization(
+            name="default", display_name=f"Logout Org {username_suffix}"
+        )
+        db_session.add(org)
+        db_session.commit()
+
+        user = User(
+            username=f"logoutuser{username_suffix}",
+            email=f"logout{username_suffix}@example.com",
+            password_hash=hash_password("Pass1234"),
+            is_active=True,
+        )
+        db_session.add(user)
+        db_session.commit()
+        db_session.add(
+            UserOrganization(user_id=user.id, organization_id=org.id)
+        )
+        db_session.commit()
+
+        resp = client.post(
+            "/api/v1/auth/login",
+            json={
+                "username": f"logoutuser{username_suffix}",
+                "password": "Pass1234",
+            },
+        )
+        assert resp.status_code == 200, f"Login failed: {resp.text}"
+        body = resp.json()
+        raw_token = body["csrf_token"]
+        session_cookie = resp.cookies.get(settings.session_cookie_name)
+        assert session_cookie, "Login did not set session cookie"
+        return user, raw_token, session_cookie
+
+    def test_bearer_logout_revokes_session(self, client, db_session):
+        """Bearer-authenticated logout revokes the session; reused token returns 401."""
+        from tacticfoundry.auth.service import create_session
+        from tacticfoundry.db.models import Session as DBSession
+
+        user, raw_token, session_cookie = self._make_user_and_login(
+            client, db_session, "a"
+        )
+
+        # Extract selector from the composite token
+        selector, _, _secret = raw_token.partition(":")
+        db_session_obj = (
+            db_session.query(DBSession)
+            .filter(DBSession.selector == selector)
+            .first()
+        )
+        assert db_session_obj is not None
+        assert db_session_obj.is_revoked is False
+
+        # Logout using Bearer token
+        resp = client.post(
+            "/api/v1/auth/logout",
+            headers={"Authorization": f"Bearer {raw_token}"},
+        )
+        assert resp.status_code == 200, f"Logout failed: {resp.text}"
+
+        # Session should be revoked in the database
+        db_session.refresh(db_session_obj)
+        assert db_session_obj.is_revoked is True
+
+        # Reusing the Bearer token should return 401
+        resp2 = client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": f"Bearer {raw_token}"},
+        )
+        assert resp2.status_code == 401
+
+    def test_cookie_logout_revokes_session(self, client, db_session):
+        """Cookie-authenticated logout revokes the session."""
+        from tacticfoundry.auth.service import create_session
+        from tacticfoundry.db.models import Session as DBSession
+
+        user, raw_token, session_cookie = self._make_user_and_login(
+            client, db_session, "b"
+        )
+
+        # Extract selector from the composite token
+        selector, _, _secret = raw_token.partition(":")
+        db_session_obj = (
+            db_session.query(DBSession)
+            .filter(DBSession.selector == selector)
+            .first()
+        )
+        assert db_session_obj is not None
+        assert db_session_obj.is_revoked is False
+
+        # Logout using cookie
+        client.cookies.set(settings.session_cookie_name, session_cookie)
+        resp = client.post("/api/v1/auth/logout")
+        assert resp.status_code == 200, f"Logout failed: {resp.text}"
+
+        # Session should be revoked
+        db_session.refresh(db_session_obj)
+        assert db_session_obj.is_revoked is True
+
+    def test_cookie_and_bearer_together_rejected(self, client, db_session):
+        """Providing both cookie and Bearer credentials returns 401."""
+        user, raw_token, session_cookie = self._make_user_and_login(
+            client, db_session, "c"
+        )
+
+        client.cookies.set(settings.session_cookie_name, session_cookie)
+        resp = client.post(
+            "/api/v1/auth/logout",
+            headers={"Authorization": f"Bearer {raw_token}"},
+        )
+        assert resp.status_code == 401
+
+    def test_unrelated_user_session_not_revoked(self, client, db_session):
+        """Revoking one user's session does not affect another user's session."""
+        from tacticfoundry.auth.service import create_session
+        from tacticfoundry.db.models import Session as DBSession
+
+        # Create two users
+        user1, raw_token1, _ = self._make_user_and_login(client, db_session, "d")
+        user2, raw_token2, session_cookie2 = self._make_user_and_login(
+            client, db_session, "e"
+        )
+
+        # Logout user1 via Bearer token
+        resp = client.post(
+            "/api/v1/auth/logout",
+            headers={"Authorization": f"Bearer {raw_token1}"},
+        )
+        assert resp.status_code == 200
+
+        # user2's session should still be valid
+        resp2 = client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": f"Bearer {raw_token2}"},
+        )
+        assert resp2.status_code == 200, (
+            f"User2 session should still be valid: {resp2.text}"
+        )
+
+
+# ============================================================================
 # Privileged role assignment tests (Task 4)
 # ============================================================================
 

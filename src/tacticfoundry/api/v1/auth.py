@@ -206,27 +206,44 @@ def logout(
     request: Request,
     db: DBSession,
     current_user: CurrentUser,
+    token: str | None = Depends(oauth2_scheme),
 ):
     """Revoke the current session and clear the session cookie.
 
-    Requires CSRF token for cookie-authenticated requests.
+    Supports both session-cookie and Bearer-token authentication.
+    If both cookie and Bearer credentials are present, the request is
+    rejected as ambiguous.
     """
-    token = get_session_token(request)
-    if token:
-        now = datetime.now(timezone.utc)
-        sessions = (
-            db.query(DBSessionModel)
-            .filter(
-                DBSessionModel.user_id == current_user.id,
-                DBSessionModel.is_revoked == False,  # noqa: E712
-                DBSessionModel.expires_at > now,
-            )
-            .all()
+    session_cookie = get_session_token(request)
+    bearer_token = token
+
+    has_cookie = session_cookie is not None
+    has_bearer = bearer_token is not None
+
+    # Reject ambiguous simultaneous cookie and Bearer credentials.
+    if has_cookie and has_bearer:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Ambiguous authentication: provide either a session cookie or a Bearer token, not both",
+            headers={"WWW-Authenticate": "Bearer"},
         )
-        for s in sessions:
-            if validate_composite_token(db, token, s):
-                revoke_session(db, s)
-                break
+
+    # Determine which token to use for revocation.
+    auth_token = session_cookie if has_cookie else bearer_token
+
+    if auth_token:
+        selector, _, _secret = auth_token.partition(":")
+        db_session = (
+            db.query(DBSessionModel)
+            .filter(DBSessionModel.selector == selector)
+            .first()
+        )
+        if (
+            db_session
+            and db_session.user_id == current_user.id
+            and validate_composite_token(db, auth_token, db_session)
+        ):
+            revoke_session(db, db_session)
 
     response.delete_cookie(
         key=settings.session_cookie_name,

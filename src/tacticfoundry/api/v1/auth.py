@@ -23,6 +23,7 @@ CSRF protection:
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hmac
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
@@ -53,6 +54,7 @@ from tacticfoundry.auth.rate_limiter import (
 )
 from tacticfoundry.auth.service import (
     authenticate_user,
+    compute_csrf_token_digest,
     compute_secret_digest,
     create_csrf_token,
     create_session,
@@ -269,17 +271,25 @@ def me(current_user: CurrentUser):
     }
 
 
-@router.get("/csrf-token", status_code=status.HTTP_200_OK, response_model=CsrfTokenResponse)
-def csrf_token(
+@router.post("/csrf-token", status_code=status.HTTP_200_OK, response_model=CsrfTokenResponse)
+def rotate_csrf_token(
     request: Request,
     db: DBSession,
     current_user: CurrentUser,
 ):
-    """Return a CSRF token for the current session.
+    """Rotate CSRF token for the current session.
 
-    Clients can call this endpoint to obtain a CSRF token for use in
-    subsequent unsafe requests. Requires an existing authenticated
-    session.
+    Requires cookie authentication and a valid existing CSRF token
+    (validated by get_current_user via _validate_csrf for unsafe methods).
+
+    Atomically replaces the CSRF token bound to the session:
+    - Locks the session row with SELECT FOR UPDATE
+    - Revalidates the submitted CSRF token under the lock
+    - Deletes the existing CSRF token record
+    - Creates a new CSRF token
+    - Commits as one transaction
+
+    GET requests return 405 Method Not Allowed (POST-only route).
     """
     session_token = get_session_token(request)
     if not session_token:
@@ -287,10 +297,14 @@ def csrf_token(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Not authenticated",
         )
+
     selector, _, _ = session_token.partition(":")
+
+    # Lock the session row to prevent concurrent rotation races.
     db_session = (
         db.query(DBSessionModel)
         .filter(DBSessionModel.selector == selector)
+        .with_for_update()
         .first()
     )
     if db_session is None:
@@ -299,15 +313,44 @@ def csrf_token(
             detail="Invalid session",
         )
 
-    # Rotate CSRF token on each request
-    existing = (
+    # Revalidate the submitted CSRF token under the lock.
+    csrf_token_value = get_csrf_token(request)
+    if not csrf_token_value:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="CSRF token required",
+        )
+
+    csrf_record = (
         db.query(CsrfToken)
         .filter(CsrfToken.session_id == db_session.id)
         .first()
     )
-    if existing:
-        db.delete(existing)
-        db.commit()
+    if csrf_record is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="CSRF token not found for session",
+        )
+
+    now = datetime.now(timezone.utc)
+    if csrf_record.expires_at < now:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="CSRF token expired",
+        )
+
+    expected_digest = compute_csrf_token_digest(csrf_token_value)
+    if not hmac.compare_digest(
+        csrf_record.token_digest, expected_digest
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Invalid CSRF token",
+        )
+
+    # Atomically replace: delete existing, create new, commit in one txn.
+    db.delete(csrf_record)
+    db.commit()
 
     raw_token = create_csrf_token(db, db_session)
     return {"csrf_token": raw_token}

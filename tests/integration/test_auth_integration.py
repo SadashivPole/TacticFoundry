@@ -1819,8 +1819,214 @@ class TestCSRFAndOrigin:
 
 
 # ============================================================================
-# Login CSRF token tests (M3.2.2.4)
+# CSRF token rotation tests (M3.2.2.9)
 # ============================================================================
+
+@pytest.mark.integration
+class TestCSRFTokenRotation:
+    """Tests for CSRF token rotation via POST /auth/csrf-token.
+
+    Rotation requires cookie authentication + valid existing CSRF token.
+    Replacement is atomic under a session row lock.
+    GET returns 405 Method Not Allowed.
+    """
+
+    def _make_user_and_session_with_csrf(self, db_session, username_suffix):
+        """Create org + user + session + CSRF token, return
+        (composite_token, csrf_raw_token, username)."""
+        from tacticfoundry.auth.service import create_session, create_csrf_token
+        from tacticfoundry.db.models import Organization, User, UserOrganization, Session as DBSession
+
+        org = Organization(name="default", display_name=f"CSRF Rot Org {username_suffix}")
+        db_session.add(org)
+        db_session.commit()
+
+        user = User(
+            username=f"csrfrot{username_suffix}",
+            email=f"csrfrot{username_suffix}@example.com",
+            password_hash=hash_password("Pass1234"),
+            is_active=True,
+        )
+        db_session.add(user)
+        db_session.commit()
+        db_session.add(
+            UserOrganization(user_id=user.id, organization_id=org.id)
+        )
+        db_session.commit()
+
+        _, composite_token = create_session(db_session, user, ttl_seconds=3600)
+        selector = composite_token.split(":")[0]
+        db_session_obj = (
+            db_session.query(DBSession)
+            .filter(DBSession.selector == selector)
+            .first()
+        )
+        csrf_raw = create_csrf_token(db_session, db_session_obj)
+        return composite_token, csrf_raw, f"csrfrot{username_suffix}"
+
+    def test_post_valid_csrf_returns_new_token(self, client, db_session):
+        """POST with valid CSRF token returns a new token."""
+        from tacticfoundry.auth.service import create_csrf_token
+        from tacticfoundry.db.models import CsrfToken, Session as DBSession
+        from tacticfoundry.core.config import settings
+        from tacticfoundry.auth.service import compute_csrf_token_digest
+
+        composite_token, csrf_raw, username = self._make_user_and_session_with_csrf(
+            db_session, "a"
+        )
+
+        client.cookies.set(settings.session_cookie_name, composite_token)
+
+        resp = client.post(
+            "/api/v1/auth/csrf-token",
+            headers={
+                "X-CSRF-Token": csrf_raw,
+                "Origin": "http://localhost:3000",
+            },
+        )
+        assert resp.status_code == 200, f"Rotation failed: {resp.text}"
+        body = resp.json()
+        assert "csrf_token" in body
+        assert body["csrf_token"]
+        assert body["csrf_token"] != csrf_raw
+
+        # Old token should be rejected for subsequent unsafe requests
+        selector = composite_token.split(":")[0]
+        db_session_obj = (
+            db_session.query(DBSession)
+            .filter(DBSession.selector == selector)
+            .first()
+        )
+        # The old token digest should no longer match
+        old_digest = compute_csrf_token_digest(csrf_raw)
+        csrf_record = (
+            db_session.query(CsrfToken)
+            .filter(CsrfToken.session_id == db_session_obj.id)
+            .first()
+        )
+        assert csrf_record is not None
+        assert csrf_record.token_digest != old_digest
+
+    def test_previous_token_rejected_after_rotation(self, client, db_session):
+        """Previous CSRF token is rejected after successful rotation."""
+        from tacticfoundry.auth.service import validate_csrf_token
+        from tacticfoundry.db.models import Session as DBSession
+        from tacticfoundry.core.config import settings
+
+        composite_token, csrf_raw, username = self._make_user_and_session_with_csrf(
+            db_session, "b"
+        )
+
+        client.cookies.set(settings.session_cookie_name, composite_token)
+
+        # Rotate once
+        resp = client.post(
+            "/api/v1/auth/csrf-token",
+            headers={
+                "X-CSRF-Token": csrf_raw,
+                "Origin": "http://localhost:3000",
+            },
+        )
+        assert resp.status_code == 200
+        new_token = resp.json()["csrf_token"]
+
+        # Old token should be rejected for rotation again
+        resp2 = client.post(
+            "/api/v1/auth/csrf-token",
+            headers={
+                "X-CSRF-Token": csrf_raw,
+                "Origin": "http://localhost:3000",
+            },
+        )
+        assert resp2.status_code == 403
+
+    def test_missing_csrf_token_rejected(self, client, db_session):
+        """POST without X-CSRF-Token header returns 403."""
+        from tacticfoundry.core.config import settings
+
+        composite_token, _, username = self._make_user_and_session_with_csrf(
+            db_session, "c"
+        )
+
+        client.cookies.set(settings.session_cookie_name, composite_token)
+
+        resp = client.post(
+            "/api/v1/auth/csrf-token",
+            headers={"Origin": "http://localhost:3000"},
+        )
+        assert resp.status_code == 403
+
+    def test_invalid_csrf_token_rejected(self, client, db_session):
+        """POST with invalid CSRF token returns 403."""
+        from tacticfoundry.core.config import settings
+
+        composite_token, _, username = self._make_user_and_session_with_csrf(
+            db_session, "d"
+        )
+
+        client.cookies.set(settings.session_cookie_name, composite_token)
+
+        resp = client.post(
+            "/api/v1/auth/csrf-token",
+            headers={
+                "X-CSRF-Token": "invalid_csrf_token_value",
+                "Origin": "http://localhost:3000",
+            },
+        )
+        assert resp.status_code == 403
+
+    def test_untrusted_origin_rejected(self, client, db_session):
+        """POST with untrusted Origin returns 403."""
+        from tacticfoundry.core.config import settings
+
+        composite_token, csrf_raw, username = self._make_user_and_session_with_csrf(
+            db_session, "e"
+        )
+
+        client.cookies.set(settings.session_cookie_name, composite_token)
+
+        resp = client.post(
+            "/api/v1/auth/csrf-token",
+            headers={
+                "X-CSRF-Token": csrf_raw,
+                "Origin": "http://evil.example.com",
+            },
+        )
+        assert resp.status_code == 403
+
+    def test_get_returns_405(self, client, db_session):
+        """GET /api/v1/auth/csrf-token returns 405 Method Not Allowed."""
+        from tacticfoundry.core.config import settings
+
+        composite_token, _, username = self._make_user_and_session_with_csrf(
+            db_session, "f"
+        )
+
+        client.cookies.set(settings.session_cookie_name, composite_token)
+
+        # GET should not mutate CSRF state
+        resp = client.get("/api/v1/auth/csrf-token")
+        assert resp.status_code == 405
+
+        # The original CSRF token should still work for an unsafe request
+        from tacticfoundry.db.models import Organization, User, UserOrganization, Session as DBSession
+        from tacticfoundry.auth.service import validate_csrf_token
+
+        selector = composite_token.split(":")[0]
+        db_session_obj = (
+            db_session.query(DBSession)
+            .filter(DBSession.selector == selector)
+            .first()
+        )
+        # We need to find the CSRF token that was created in _make_user_and_session_with_csrf
+        # It was stored in the DB. Let's verify it's still there and valid.
+        from tacticfoundry.db.models import CsrfToken
+        csrf_record = (
+            db_session.query(CsrfToken)
+            .filter(CsrfToken.session_id == db_session_obj.id)
+            .first()
+        )
+        assert csrf_record is not None, "CSRF token should still exist after GET"
 
 
 @pytest.mark.integration

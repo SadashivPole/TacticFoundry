@@ -29,6 +29,7 @@ class LoginRequest(BaseModel):
 class LoginResponse(BaseModel):
     status: str
     user: dict
+    csrf_token: str
 
 
 class LogoutResponse(BaseModel):

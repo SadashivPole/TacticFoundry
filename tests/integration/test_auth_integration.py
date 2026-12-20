@@ -1475,6 +1475,150 @@ class TestCSRFAndOrigin:
 
 
 # ============================================================================
+# Login CSRF token tests (M3.2.2.4)
+# ============================================================================
+
+
+@pytest.mark.integration
+class TestLoginCsrfToken:
+    """Tests that the login response includes a CSRF token and that it works."""
+
+    def _make_user(self, db_session, username_suffix):
+        """Create org + user and return (user, password)."""
+        from tacticfoundry.db.models import Organization, User, UserOrganization
+
+        org = Organization(
+            name="default", display_name=f"Login CSRF Org {username_suffix}"
+        )
+        db_session.add(org)
+        db_session.commit()
+
+        user = User(
+            username=f"loginuser{username_suffix}",
+            email=f"login{username_suffix}@example.com",
+            password_hash=hash_password("Pass1234"),
+            is_active=True,
+        )
+        db_session.add(user)
+        db_session.commit()
+        db_session.add(
+            UserOrganization(user_id=user.id, organization_id=org.id)
+        )
+        db_session.commit()
+        return user
+
+    def test_login_response_includes_csrf_token(self, client, db_session):
+        """Successful login returns a non-empty csrf_token in the body."""
+        from tacticfoundry.api.v1.schemas import LoginResponse
+
+        user = self._make_user(db_session, "a")
+
+        resp = client.post(
+            "/api/v1/auth/login",
+            json={"username": "logina", "password": "Pass1234"},
+        )
+        assert resp.status_code == 200, f"Login failed: {resp.text}"
+
+        body = resp.json()
+        assert "csrf_token" in body, "Response missing csrf_token field"
+        assert body["csrf_token"], "csrf_token is empty"
+        assert isinstance(body["csrf_token"], str), "csrf_token is not a string"
+
+        # Validate against the schema
+        LoginResponse.model_validate(body)
+
+    def test_login_csrf_token_accepted_for_unsafe_request(
+        self, client, db_session
+    ):
+        """csrf_token from login works in X-CSRF-Token header."""
+        user = self._make_user(db_session, "b")
+
+        resp = client.post(
+            "/api/v1/auth/login",
+            json={"username": "loginb", "password": "Pass1234"},
+        )
+        assert resp.status_code == 200
+        csrf_token = resp.json()["csrf_token"]
+        assert csrf_token
+
+        # Use the returned CSRF token for an unsafe cookie-authenticated request
+        # Set the session cookie from the login response
+        session_cookie = resp.cookies.get(settings.session_cookie_name)
+        assert session_cookie, "Login did not set session cookie"
+        client.cookies.set(settings.session_cookie_name, session_cookie)
+
+        change_resp = client.post(
+            "/api/v1/auth/password/change",
+            json={
+                "current_password": "Pass1234",
+                "new_password": "NewPass1234",
+            },
+            headers={
+                "X-CSRF-Token": csrf_token,
+                "Origin": "http://localhost:3000",
+            },
+        )
+        assert change_resp.status_code == 200, (
+            f"CSRF-protected request failed: {change_resp.text}"
+        )
+
+    def test_login_csrf_token_missing_rejected(
+        self, client, db_session
+    ):
+        """Missing X-CSRF-Token is rejected even with valid session cookie."""
+        user = self._make_user(db_session, "c")
+
+        resp = client.post(
+            "/api/v1/auth/login",
+            json={"username": "loginc", "password": "Pass1234"},
+        )
+        assert resp.status_code == 200
+        session_cookie = resp.cookies.get(settings.session_cookie_name)
+        assert session_cookie
+        client.cookies.set(settings.session_cookie_name, session_cookie)
+
+        # No X-CSRF-Token header → 403
+        change_resp = client.post(
+            "/api/v1/auth/password/change",
+            json={
+                "current_password": "Pass1234",
+                "new_password": "NewPass1234",
+            },
+            headers={"Origin": "http://localhost:3000"},
+        )
+        assert change_resp.status_code == 403
+
+    def test_login_csrf_token_invalid_rejected(
+        self, client, db_session
+    ):
+        """Invalid X-CSRF-Token is rejected even with valid session cookie."""
+        user = self._make_user(db_session, "d")
+
+        resp = client.post(
+            "/api/v1/auth/login",
+            json={"username": "logind", "password": "Pass1234"},
+        )
+        assert resp.status_code == 200
+        session_cookie = resp.cookies.get(settings.session_cookie_name)
+        assert session_cookie
+        client.cookies.set(settings.session_cookie_name, session_cookie)
+
+        # Invalid CSRF token → 403
+        change_resp = client.post(
+            "/api/v1/auth/password/change",
+            json={
+                "current_password": "Pass1234",
+                "new_password": "NewPass1234",
+            },
+            headers={
+                "X-CSRF-Token": "invalid_token_value",
+                "Origin": "http://localhost:3000",
+            },
+        )
+        assert change_resp.status_code == 403
+
+
+# ============================================================================
 # Privileged role assignment tests (Task 4)
 # ============================================================================
 

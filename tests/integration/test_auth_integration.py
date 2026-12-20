@@ -1845,9 +1845,12 @@ class TestLogout:
         assert db_session_obj is not None
         assert db_session_obj.is_revoked is False
 
-        # Logout using cookie
+        # Logout using cookie + CSRF token (POST is unsafe, CSRF required)
         client.cookies.set(settings.session_cookie_name, session_cookie)
-        resp = client.post("/api/v1/auth/logout")
+        resp = client.post(
+            "/api/v1/auth/logout",
+            headers={"X-CSRF-Token": raw_token},
+        )
         assert resp.status_code == 200, f"Logout failed: {resp.text}"
 
         # Session should be revoked
@@ -1879,6 +1882,9 @@ class TestLogout:
         user2, raw_token2, session_cookie2 = self._make_user_and_login(
             client, db_session, "e"
         )
+
+        # Clear cookies so each request uses only Bearer auth
+        client.cookies.clear()
 
         # Logout user1 via Bearer token (composite token from cookie)
         resp = client.post(

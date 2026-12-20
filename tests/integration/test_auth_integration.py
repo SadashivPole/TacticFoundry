@@ -2046,10 +2046,13 @@ class TestCSRFTokenRotation:
 
         client.cookies.set(settings.session_cookie_name, composite_token)
 
-        # Simulate a failure during commit (e.g., DB error).
-        # Since delete+insert+commit are now one transaction, rollback
-        # restores the old CSRF record.
-        with patch.object(db_session, "commit", side_effect=Exception("Simulated DB failure")):
+        # Simulate a failure during token generation (after delete, before insert).
+        # Since delete+insert+commit are one transaction, rollback restores
+        # the old CSRF record.
+        with patch(
+            "tacticfoundry.api.v1.auth.generate_csrf_token",
+            side_effect=Exception("Simulated token generation failure"),
+        ):
             resp = client.post(
                 "/api/v1/auth/csrf-token",
                 headers={
@@ -2057,7 +2060,6 @@ class TestCSRFTokenRotation:
                     "Origin": "http://localhost:3000",
                 },
             )
-            # The endpoint should return 500 on failure
             assert resp.status_code == 500, f"Expected 500, got {resp.status_code}"
 
         # Reset session state after the simulated failure
@@ -2156,11 +2158,18 @@ class TestLoginCsrfToken:
         """Create org + user and return (user, password)."""
         from tacticfoundry.db.models import Organization, User, UserOrganization
 
-        org = Organization(
-            name="default", display_name=f"Login CSRF Org {username_suffix}"
+        # Look up existing default org or create it
+        org = (
+            db_session.query(Organization)
+            .filter(Organization.name == "default")
+            .first()
         )
-        db_session.add(org)
-        db_session.commit()
+        if org is None:
+            org = Organization(
+                name="default", display_name=f"Login CSRF Org {username_suffix}"
+            )
+            db_session.add(org)
+            db_session.commit()
 
         user = User(
             username=f"login{username_suffix}",

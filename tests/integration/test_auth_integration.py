@@ -2730,8 +2730,9 @@ class TestRateLimitAtomicUpsertSafety:
         2. Insert an IP rate-limit bucket with active blocked_until, do NOT commit.
         3. Start a worker calling record_failed_login() for same IP + new account.
         4. Confirm via pg_stat_activity that the worker is waiting on the row lock
-           (i.e., it reached the SELECT ... FOR UPDATE / ON CONFLICT path).
-        5. Commit the blocker transaction.
+           with wait_event_type='Lock', wait_event='transactionid', and that the
+           blocker PID is in pg_blocking_pids(worker_pid).
+        5. Commit the blocker transaction to release the lock.
         6. Allow the worker to finish.
 
         Assertions:
@@ -2829,39 +2830,73 @@ class TestRateLimitAtomicUpsertSafety:
                 worker_done.set()
 
         lock_wait_confirmed = False
+        worker_pid = None
+
         with ThreadPoolExecutor(max_workers=1) as executor:
             future = executor.submit(worker_fn)
 
-            # Poll pg_stat_activity until the worker is blocked on the row lock
-            for _ in range(200):  # up to 20 seconds
-                blocker_cur.execute(
-                    """SELECT pid, state, wait_event_type, wait_event
-                       FROM pg_stat_activity
-                       WHERE state = 'active'
-                         AND query LIKE '%rate_limit_buckets%'
-                         AND pid != %s""",
-                    (blocker_conn.get_backend_pid(),),
-                )
-                rows = blocker_cur.fetchall()
-                for row in rows:
-                    if row["wait_event_type"] is not None:
-                        lock_wait_confirmed = True
+            try:
+                # Poll pg_stat_activity until the worker is blocked on the row lock
+                for _ in range(200):  # up to 20 seconds
+                    blocker_cur.execute(
+                        """SELECT pid, state, wait_event_type, wait_event, query
+                           FROM pg_stat_activity
+                           WHERE state = 'active'
+                             AND pid != %s""",
+                        (blocker_conn.get_backend_pid(),),
+                    )
+                    rows = blocker_cur.fetchall()
+                    for row in rows:
+                        if (
+                            row["wait_event_type"] == "Lock"
+                            and row["wait_event"] == "transactionid"
+                            and row["query"] is not None
+                            and "INSERT INTO rate_limit_buckets" in row["query"]
+                        ):
+                            lock_wait_confirmed = True
+                            worker_pid = row["pid"]
+                            break
+                    if lock_wait_confirmed:
                         break
-                if lock_wait_confirmed:
-                    break
-                time.sleep(0.1)
+                    time.sleep(0.1)
 
-            assert lock_wait_confirmed, (
-                "Worker did not reach lock wait state — "
-                "ON CONFLICT path was not exercised"
-            )
+                assert lock_wait_confirmed, (
+                    "Worker did not reach lock wait state — "
+                    "ON CONFLICT path was not exercised"
+                )
 
-            # Step 6: Commit the blocker transaction — this releases the row lock
-            blocker_conn.commit()
-            blocker_cur.close()
-            blocker_conn.close()
+                # Verify pg_blocking_pids contains the exact blocker PID
+                blocker_pid = blocker_conn.get_backend_pid()
+                blocker_cur.execute(
+                    "SELECT pg_blocking_pids(%s)", (worker_pid,)
+                )
+                blocking_pids = blocker_cur.fetchone()[0]
+                assert blocker_pid in blocking_pids, (
+                    f"Blocker PID {blocker_pid} not in blocking PIDs {blocking_pids} "
+                    f"for worker PID {worker_pid}"
+                )
 
-            # Step 7: Allow the worker to finish
+                # Commit the blocker transaction — this releases the row lock
+                blocker_conn.commit()
+            finally:
+                # Always release the blocker and close cursor and connection,
+                # even if assertions above fail. This ensures the worker can
+                # proceed and no resources leak.
+                try:
+                    if not blocker_conn.closed:
+                        blocker_conn.rollback()
+                except Exception:
+                    pass
+                try:
+                    blocker_cur.close()
+                except Exception:
+                    pass
+                try:
+                    blocker_conn.close()
+                except Exception:
+                    pass
+
+            # Wait for executor shutdown — worker finishes after blocker lock is released
             future.result(timeout=30)
 
         if worker_error is not None:

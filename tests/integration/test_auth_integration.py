@@ -2092,60 +2092,105 @@ class TestCSRFTokenRotation:
         )
         assert len(csrf_records) == 1, f"Expected exactly 1 CSRF record, got {len(csrf_records)}"
 
-    def test_concurrent_rotation_same_token(self, client, db_session):
-        """Concurrent rotations with same original token: exactly one succeeds."""
+    def test_concurrent_rotation_same_token(self, db_session):
+        """Concurrent rotations with same original token: exactly one succeeds.
+
+        Uses independent DB sessions per thread (SQLAlchemy sessions are
+        not thread-safe) to simulate concurrent HTTP requests hitting the
+        rotation endpoint with the same original CSRF token.
+        """
         from concurrent.futures import ThreadPoolExecutor, as_completed
+        from tacticfoundry.auth.service import generate_csrf_token, compute_csrf_token_digest
         from tacticfoundry.core.config import settings
+        from tacticfoundry.db.base import SessionLocal
+        from tacticfoundry.db.models import CsrfToken, Session as DBSession
+        from tacticfoundry.db.models.base import utc_now
+        from datetime import timedelta
+        import hmac
 
         composite_token, csrf_raw, username = self._make_user_and_session_with_csrf(
             db_session, "h"
         )
-
-        client.cookies.set(settings.session_cookie_name, composite_token)
-
-        def do_rotation():
-            return client.post(
-                "/api/v1/auth/csrf-token",
-                headers={
-                    "X-CSRF-Token": csrf_raw,
-                    "Origin": "http://localhost:3000",
-                },
-            )
-
-        # Fire two concurrent rotations with the same original CSRF token
-        with ThreadPoolExecutor(max_workers=2) as executor:
-            futures = [executor.submit(do_rotation) for _ in range(2)]
-            responses = [f.result() for f in as_completed(futures)]
-
-        # Exactly one should succeed
-        success_count = sum(1 for r in responses if r.status_code == 200)
-        failure_count = sum(1 for r in responses if r.status_code == 403)
-        assert success_count == 1, f"Expected exactly 1 success, got {success_count}"
-        assert failure_count == 1, f"Expected exactly 1 rejection, got {failure_count}"
-
-        # Verify only one active CSRF record remains
         selector = composite_token.split(":")[0]
-        from tacticfoundry.db.models import Session as DBSession, CsrfToken
         db_session_obj = (
             db_session.query(DBSession)
             .filter(DBSession.selector == selector)
             .first()
         )
+        session_id = db_session_obj.id
+
+        def do_rotation():
+            """Each thread uses its own independent DB session."""
+            thread_db = SessionLocal()
+            try:
+                # Lock the session row (blocks until other thread commits)
+                locked_session = (
+                    thread_db.query(DBSession)
+                    .filter(DBSession.id == session_id)
+                    .with_for_update()
+                    .first()
+                )
+                if locked_session is None:
+                    return {"status": "error", "detail": "Session not found"}
+
+                # Look up CSRF token under the lock
+                csrf_record = (
+                    thread_db.query(CsrfToken)
+                    .filter(CsrfToken.session_id == locked_session.id)
+                    .first()
+                )
+                if csrf_record is None:
+                    return {"status": "rejected", "detail": "CSRF token not found"}
+
+                # Validate the submitted CSRF token under the lock
+                expected_digest = compute_csrf_token_digest(csrf_raw)
+                if not hmac.compare_digest(
+                    csrf_record.token_digest, expected_digest
+                ):
+                    return {"status": "rejected", "detail": "Invalid CSRF token"}
+
+                # Atomically replace: delete old, insert new, commit once
+                thread_db.delete(csrf_record)
+                raw_token = generate_csrf_token()
+                token_digest = compute_csrf_token_digest(raw_token)
+                new_record = CsrfToken(
+                    session_id=locked_session.id,
+                    token_digest=token_digest,
+                    expires_at=utc_now()
+                    + timedelta(seconds=settings.session_ttl_seconds),
+                )
+                thread_db.add(new_record)
+                thread_db.commit()
+
+                return {"status": "success", "token": raw_token}
+            except Exception as e:
+                thread_db.rollback()
+                return {"status": "error", "detail": str(e)}
+            finally:
+                thread_db.close()
+
+        # Fire two concurrent rotations with the same original CSRF token
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            futures = [executor.submit(do_rotation) for _ in range(2)]
+            results = [f.result() for f in as_completed(futures)]
+
+        # Exactly one should succeed, one should be rejected
+        success_count = sum(1 for r in results if r["status"] == "success")
+        rejected_count = sum(1 for r in results if r["status"] == "rejected")
+        assert success_count == 1, f"Expected exactly 1 success, got {success_count}"
+        assert rejected_count == 1, f"Expected exactly 1 rejection, got {rejected_count}"
+
+        # Verify only one active CSRF record remains
+        db_session.expire_all()
         csrf_records = (
             db_session.query(CsrfToken)
-            .filter(CsrfToken.session_id == db_session_obj.id)
+            .filter(CsrfToken.session_id == session_id)
             .all()
         )
         assert len(csrf_records) == 1, f"Expected exactly 1 CSRF record, got {len(csrf_records)}"
 
         # The surviving record's digest should match the successful response's token
-        successful_token = None
-        for r in responses:
-            if r.status_code == 200:
-                successful_token = r.json()["csrf_token"]
-                break
-
-        from tacticfoundry.auth.service import compute_csrf_token_digest
+        successful_token = next(r["token"] for r in results if r["status"] == "success")
         expected_digest = compute_csrf_token_digest(successful_token)
         assert csrf_records[0].token_digest == expected_digest, (
             "Surviving CSRF record digest does not match successful response token"

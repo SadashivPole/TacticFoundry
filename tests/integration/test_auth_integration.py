@@ -1743,12 +1743,18 @@ class TestLogout:
         """Create org + user, login via API, return (user, raw_token, session_cookie)."""
         from tacticfoundry.db.models import Organization, User, UserOrganization
 
-        org = Organization(
-            name=f"logout-org-{username_suffix}",
-            display_name=f"Logout Org {username_suffix}",
+        # Look up existing default org or create it
+        org = (
+            db_session.query(Organization)
+            .filter(Organization.name == "default")
+            .first()
         )
-        db_session.add(org)
-        db_session.commit()
+        if org is None:
+            org = Organization(
+                name="default", display_name=f"Logout Org {username_suffix}"
+            )
+            db_session.add(org)
+            db_session.commit()
 
         user = User(
             username=f"logoutuser{username_suffix}",
@@ -1788,6 +1794,9 @@ class TestLogout:
 
         # The session cookie value IS the composite token (selector:secret)
         composite_token = session_cookie
+
+        # Clear the cookie so only Bearer auth is present (no ambiguity)
+        client.cookies.clear()
 
         # Extract selector from the composite token
         selector, _, _secret = composite_token.partition(":")

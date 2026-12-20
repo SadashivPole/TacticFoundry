@@ -1494,7 +1494,7 @@ class TestLoginCsrfToken:
         db_session.commit()
 
         user = User(
-            username=f"loginuser{username_suffix}",
+            username=f"login{username_suffix}",
             email=f"login{username_suffix}@example.com",
             password_hash=hash_password("Pass1234"),
             is_active=True,

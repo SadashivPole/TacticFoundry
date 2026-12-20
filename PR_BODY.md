@@ -51,29 +51,21 @@ M3.2 + M3.2.1 + M3.2.2 security remediation and is ready for review.
 
 ### Tests
 
-| Category | Count |
-|----------|-------|
-| Unit tests | 30 |
-| PostgreSQL integration tests | 64 |
-| Concurrency tests | 13 |
-| API security tests (CSRF + RBAC) | 9 |
-| Rate limiting tests | 23 |
-
-All 94 tests execute (30 unit + 64 integration against PostgreSQL).
+CI verified: **102 passed, 3 warnings** against real PostgreSQL on all four Python matrix jobs (3.11, 3.12, 3.13, 3.14). No unit/integration breakdown reported.
 
 ### CI
 
 - Python matrix: 3.11, 3.12, 3.13, 3.14 — ALL PASSED
 - PostgreSQL service container + Alembic migrations + full integration suite
-- CI URL: https://github.com/SadashivPole/TacticFoundry/actions/runs/50479694030
-- Latest commit: d57b3ef
+- CI URL: https://github.com/SadashivPole/TacticFoundry/actions/runs/50571533193
+- Latest commit: bce9c3f
 
 ### Verification status (honest)
 
 | Status | Count |
 |--------|-------|
 | Implemented | ✅ All M3.2.2 features |
-| Unit tested | ✅ 30 tests |
+| Unit tested | ✅ CI-verified |
 | Integration tested | ✅ CI-verified against PostgreSQL |
 | Lab validated | ❌ Not yet |
 | SIEM verified | ❌ Not yet |
@@ -82,5 +74,5 @@ All 94 tests execute (30 unit + 64 integration against PostgreSQL).
 ### Review notes
 
 - Do not merge automatically
-- All four Python CI jobs passed (run 50479694030)
+- All four Python CI jobs passed (run 50571533193)
 - Inspect logs of all four jobs before merging

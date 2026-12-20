@@ -531,6 +531,208 @@ class TestRateLimiting:
 
 
 @pytest.mark.integration
+class TestRateLimitClearingOnAuthenticatedRequest:
+    """Tests that authenticated requests do not clear rate-limit buckets.
+
+    Only successful login should clear the account rate-limit bucket.
+    Authenticated GET/other requests must NOT clear rate-limit state.
+    """
+
+    def _make_user_and_session(self, db_session, username_suffix):
+        """Create org + user + session directly in DB, return (user, composite_token, username)."""
+        from tacticfoundry.db.models import Organization, User, UserOrganization
+        from tacticfoundry.auth.service import create_session
+
+        org = Organization(
+            name=f"rl-org-{username_suffix}",
+            display_name=f"RL Org {username_suffix}",
+        )
+        db_session.add(org)
+        db_session.commit()
+
+        user = User(
+            username=f"rluser{username_suffix}",
+            email=f"rluser{username_suffix}@example.com",
+            password_hash=hash_password("Pass1234"),
+            is_active=True,
+        )
+        db_session.add(user)
+        db_session.commit()
+        db_session.add(
+            UserOrganization(user_id=user.id, organization_id=org.id)
+        )
+        db_session.commit()
+
+        db_session_obj, composite_token = create_session(
+            db_session, user, ttl_seconds=3600
+        )
+        return user, composite_token, f"rluser{username_suffix}"
+
+    def test_cookie_get_does_not_clear_rate_limit(self, client, db_session):
+        """Cookie-authenticated GET must not clear account rate-limit bucket."""
+        from tacticfoundry.auth.rate_limiter import (
+            clear_rate_limit, is_rate_limited, record_failed_login,
+        )
+
+        user, composite_token, username = self._make_user_and_session(
+            db_session, "a"
+        )
+        ip = "10.0.1.1"
+        clear_rate_limit(username)
+
+        # Record failures to block account bucket
+        for _ in range(settings.login_rate_limit_attempts):
+            record_failed_login(ip, username)
+
+        # Account bucket should be blocked (checked from different IP)
+        assert is_rate_limited("10.0.1.2", username) is True
+
+        # Make authenticated GET request with cookie
+        client.cookies.set(settings.session_cookie_name, composite_token)
+        resp = client.get("/api/v1/auth/me")
+        assert resp.status_code == 200
+
+        # Account bucket should STILL be blocked
+        assert is_rate_limited("10.0.1.2", username) is True
+
+    def test_bearer_get_does_not_clear_rate_limit(self, client, db_session):
+        """Bearer-authenticated GET must not clear account rate-limit bucket."""
+        from tacticfoundry.auth.rate_limiter import (
+            clear_rate_limit, is_rate_limited, record_failed_login,
+        )
+
+        user, composite_token, username = self._make_user_and_session(
+            db_session, "b"
+        )
+        ip = "10.0.1.2"
+        clear_rate_limit(username)
+
+        for _ in range(settings.login_rate_limit_attempts):
+            record_failed_login(ip, username)
+
+        assert is_rate_limited("10.0.1.3", username) is True
+
+        # Make authenticated GET request with Bearer token
+        resp = client.get(
+            "/api/v1/auth/me",
+            headers={"Authorization": f"Bearer {composite_token}"},
+        )
+        assert resp.status_code == 200
+
+        # Account bucket should STILL be blocked
+        assert is_rate_limited("10.0.1.3", username) is True
+
+    def test_active_lockout_unchanged_after_authenticated_request(
+        self, client, db_session
+    ):
+        """Existing active lockout must remain unchanged after authenticated requests."""
+        from tacticfoundry.auth.rate_limiter import (
+            clear_rate_limit, is_rate_limited, record_failed_login,
+        )
+        from tacticfoundry.db.models import RateLimitBucket
+        from tacticfoundry.auth.rate_limiter import (
+            _bucket_key, _hash_identifier, _normalize_account,
+            BUCKET_TYPE_ACCOUNT,
+        )
+
+        user, composite_token, username = self._make_user_and_session(
+            db_session, "c"
+        )
+        ip = "10.0.1.3"
+        clear_rate_limit(username)
+
+        for _ in range(settings.login_rate_limit_attempts):
+            record_failed_login(ip, username)
+
+        assert is_rate_limited(ip, username) is True
+
+        # Capture blocked_until before request
+        account_hash = _hash_identifier(
+            settings.rate_limit_key, _normalize_account(username)
+        )
+        account_bkey = _bucket_key(BUCKET_TYPE_ACCOUNT, account_hash)
+        db = SessionLocal()
+        try:
+            row = db.query(RateLimitBucket).filter(
+                RateLimitBucket.bucket_key == account_bkey
+            ).first()
+            blocked_until_before = row.blocked_until
+        finally:
+            db.close()
+
+        # Make authenticated GET request
+        client.cookies.set(settings.session_cookie_name, composite_token)
+        resp = client.get("/api/v1/auth/me")
+        assert resp.status_code == 200
+
+        # blocked_until should be unchanged
+        db = SessionLocal()
+        try:
+            row = db.query(RateLimitBucket).filter(
+                RateLimitBucket.bucket_key == account_bkey
+            ).first()
+            assert row.blocked_until == blocked_until_before
+        finally:
+            db.close()
+
+    def test_successful_login_clears_account_bucket(self, client, db_session):
+        """Successful login must clear account rate-limit bucket."""
+        from tacticfoundry.auth.rate_limiter import (
+            clear_rate_limit, is_rate_limited, record_failed_login,
+        )
+
+        user, composite_token, username = self._make_user_and_session(
+            db_session, "d"
+        )
+        ip = "10.0.1.4"
+        clear_rate_limit(username)
+
+        # Record failures to block account bucket
+        for _ in range(settings.login_rate_limit_attempts):
+            record_failed_login(ip, username)
+
+        # Account bucket should be blocked (checked from different IP)
+        assert is_rate_limited("10.0.1.5", username) is True
+
+        # Successful login should clear account bucket
+        resp = client.post(
+            "/api/v1/auth/login",
+            json={"username": username, "password": "Pass1234"},
+        )
+        assert resp.status_code == 200
+
+        # Account bucket should now be cleared (checked from different IP)
+        assert is_rate_limited("10.0.1.5", username) is False
+
+    def test_ip_wide_rate_limit_preserved(self, client, db_session):
+        """IP-wide rate-limit state must remain preserved after auth requests."""
+        from tacticfoundry.auth.rate_limiter import (
+            clear_rate_limit, is_rate_limited, record_failed_login,
+        )
+
+        user, composite_token, username = self._make_user_and_session(
+            db_session, "e"
+        )
+        ip = "10.0.1.5"
+        clear_rate_limit(username)
+
+        # Record failures to block IP bucket
+        for _ in range(settings.login_rate_limit_attempts):
+            record_failed_login(ip, username)
+
+        # IP bucket should be blocked for other accounts too
+        assert is_rate_limited(ip, "other_user") is True
+
+        # Make authenticated GET request with cookie
+        client.cookies.set(settings.session_cookie_name, composite_token)
+        resp = client.get("/api/v1/auth/me")
+        assert resp.status_code == 200
+
+        # IP bucket should STILL be blocked
+        assert is_rate_limited(ip, "other_user") is True
+
+
+@pytest.mark.integration
 class TestRoleReconciliation:
     """Tests for role seeding reconciliation."""
 

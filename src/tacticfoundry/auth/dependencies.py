@@ -27,7 +27,12 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
 from tacticfoundry.api.deps import DBSession
-from tacticfoundry.auth.rate_limiter import clear_rate_limit
+from tacticfoundry.auth.rate_limiter import (
+    cleanup_expired_buckets,
+    get_max_blocked_until,
+    is_rate_limited,
+    record_failed_login,
+)
 from tacticfoundry.auth.service import (
     compute_csrf_token_digest,
     validate_composite_token,
@@ -156,16 +161,6 @@ def _get_authenticated_user(db: DBSession, db_session: DBSessionModel) -> User:
         )
     return user
 
-
-def _clear_rate_limit_for_user(request: Request, user: User) -> None:
-    """Clear rate-limit state for the authenticated user on success.
-
-    Clears the account bucket only (IP-wide protection for other accounts
-    sharing the same IP is preserved).
-    """
-    client_host = request.client.host if request.client else None
-    normalized_account = user.username.strip().lower()
-    clear_rate_limit(normalized_account)
 
 
 def _validate_csrf(
@@ -298,7 +293,6 @@ def get_current_user(
         user = _get_authenticated_user(db, db_session)
         _require_organization_membership(db, user, get_current_organization(db))
         _validate_csrf(request, db, db_session)
-        _clear_rate_limit_for_user(request, user)
         return user
 
     # Bearer authentication path — CSRF exempt.
@@ -306,7 +300,6 @@ def get_current_user(
         db_session = _validate_session(db, bearer_token)
         user = _get_authenticated_user(db, db_session)
         _require_organization_membership(db, user, get_current_organization(db))
-        _clear_rate_limit_for_user(request, user)
         return user
 
     raise HTTPException(

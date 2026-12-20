@@ -49,16 +49,34 @@ M3.2 + M3.2.1 + M3.2.2 security remediation and is ready for review.
 - Migration `a1b2c3d4e5f6` matches models
 - Unique constraints and indexes present
 
+**Follow-up remediations (M3.2.2.4 — M3.2.2.6)**
+
+**M3.2.2.4 — Include CSRF token in login API response**
+- Login response now includes `csrf_token` in the response body (was missing from `LoginResponse` schema)
+- Fixed missing `clear_rate_limit` import in `auth.py` that caused login failures
+- Regression tests verify CSRF token is returned, accepted in `X-CSRF-Token` header, and missing/invalid tokens are rejected
+
+**M3.2.2.5 — Update session token version consistency**
+- `create_session()` now uses `settings.session_token_version` instead of hard-coded `token_version=1`
+- Prevents sessions from failing validation after pepper rotation
+- Regression tests verify version-2 sessions validate correctly and version-1 sessions are rejected after rotation
+
+**M3.2.2.6 — Fix Bearer-token logout session revocation**
+- Logout endpoint now supports both session-cookie and Bearer-token authentication
+- Simultaneous cookie + Bearer credentials are rejected (401)
+- Revokes only the authenticated user's matching session via indexed selector lookup
+- Regression tests verify Bearer logout revokes session, cookie logout revokes session, cookie+Bearer together rejected, unrelated user sessions not affected
+
 ### Tests
 
-CI verified: **102 passed, 3 warnings** against real PostgreSQL on all four Python matrix jobs (3.11, 3.12, 3.13, 3.14). No unit/integration breakdown reported.
+CI verified: **114 passed, 3 warnings** against real PostgreSQL on all four Python matrix jobs (3.11, 3.12, 3.13, 3.14). No unit/integration breakdown reported.
 
 ### CI
 
 - Python matrix: 3.11, 3.12, 3.13, 3.14 — ALL PASSED
 - PostgreSQL service container + Alembic migrations + full integration suite
-- CI URL: https://github.com/SadashivPole/TacticFoundry/actions/runs/50571533193
-- Latest commit: bce9c3f
+- CI URL: https://github.com/SadashivPole/TacticFoundry/actions/runs/50578297446
+- Latest commit: ea9ddad
 
 ### Verification status (honest)
 
@@ -74,5 +92,5 @@ CI verified: **102 passed, 3 warnings** against real PostgreSQL on all four Pyth
 ### Review notes
 
 - Do not merge automatically
-- All four Python CI jobs passed (run 50571533193)
+- All four Python CI jobs passed (run 50578297446)
 - Inspect logs of all four jobs before merging

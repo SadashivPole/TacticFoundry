@@ -644,6 +644,118 @@ class TestSessionVersioning:
         finally:
             settings.session_token_version = original_version
 
+    def test_session_version_matches_configured_version(self, db_session):
+        """Newly created session uses settings.session_token_version."""
+        from tacticfoundry.db.models import Session as DBSession, User
+        from tacticfoundry.auth.service import create_session
+
+        user = User(
+            username="version_v2_user",
+            email="version_v2@example.com",
+            password_hash=hash_password("Pass1234"),
+            is_active=True,
+        )
+        db_session.add(user)
+        db_session.commit()
+
+        original_version = settings.session_token_version
+        try:
+            settings.session_token_version = 2
+            db_session_obj, composite_token = create_session(
+                db_session, user, ttl_seconds=3600
+            )
+            assert db_session_obj.token_version == 2
+        finally:
+            settings.session_token_version = original_version
+
+    def test_session_validates_with_configured_version_2(self, db_session):
+        """Session created with version 2 validates when version is 2."""
+        from tacticfoundry.db.models import Session as DBSession, User
+        from tacticfoundry.auth.service import (
+            create_session,
+            validate_composite_token,
+        )
+
+        user = User(
+            username="version_v2_valid_user",
+            email="version_v2_valid@example.com",
+            password_hash=hash_password("Pass1234"),
+            is_active=True,
+        )
+        db_session.add(user)
+        db_session.commit()
+
+        original_version = settings.session_token_version
+        try:
+            settings.session_token_version = 2
+            db_session_obj, composite_token = create_session(
+                db_session, user, ttl_seconds=3600
+            )
+            assert db_session_obj.token_version == 2
+            assert (
+                validate_composite_token(db_session, composite_token) is not None
+            )
+        finally:
+            settings.session_token_version = original_version
+
+    def test_old_version_session_rejected_when_version_is_2(self, db_session):
+        """Session created at version 1 is rejected when configured version is 2."""
+        from tacticfoundry.db.models import Session as DBSession, User
+        from tacticfoundry.auth.service import (
+            create_session,
+            validate_composite_token,
+        )
+
+        user = User(
+            username="version_old_user",
+            email="version_old@example.com",
+            password_hash=hash_password("Pass1234"),
+            is_active=True,
+        )
+        db_session.add(user)
+        db_session.commit()
+
+        original_version = settings.session_token_version
+        try:
+            settings.session_token_version = 1
+            db_session_obj, composite_token = create_session(
+                db_session, user, ttl_seconds=3600
+            )
+            assert db_session_obj.token_version == 1
+
+            # Rotate version to 2 — old session should now be rejected
+            settings.session_token_version = 2
+            assert (
+                validate_composite_token(db_session, composite_token) is None
+            )
+        finally:
+            settings.session_token_version = original_version
+
+    def test_default_version_one_behavior_unchanged(self, db_session):
+        """Default version 1 sessions validate correctly."""
+        from tacticfoundry.db.models import Session as DBSession, User
+        from tacticfoundry.auth.service import (
+            create_session,
+            validate_composite_token,
+        )
+
+        user = User(
+            username="version_default_user",
+            email="version_default@example.com",
+            password_hash=hash_password("Pass1234"),
+            is_active=True,
+        )
+        db_session.add(user)
+        db_session.commit()
+
+        # Default version is 1
+        assert settings.session_token_version == 1
+        db_session_obj, composite_token = create_session(
+            db_session, user, ttl_seconds=3600
+        )
+        assert db_session_obj.token_version == 1
+        assert validate_composite_token(db_session, composite_token) is not None
+
 
 @pytest.mark.integration
 class TestTransactionRollback:

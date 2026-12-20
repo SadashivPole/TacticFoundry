@@ -106,7 +106,7 @@ def create_session(
         secret_digest=secret_digest,
         expires_at=expires_at,
         is_revoked=False,
-        token_version=1,
+        token_version=settings.session_token_version,
     )
     db.add(db_session)
     db.commit()

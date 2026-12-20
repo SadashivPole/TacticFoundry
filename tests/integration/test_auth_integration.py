@@ -536,12 +536,19 @@ class TestRateLimitClearingOnAuthenticatedRequest:
         from tacticfoundry.db.models import Organization, User, UserOrganization
         from tacticfoundry.auth.service import create_session
 
-        org = Organization(
-            name=f"rl-org-{username_suffix}",
-            display_name=f"RL Org {username_suffix}",
+        # Look up existing default org or create it
+        org = (
+            db_session.query(Organization)
+            .filter(Organization.name == settings.organization_name)
+            .first()
         )
-        db_session.add(org)
-        db_session.commit()
+        if org is None:
+            org = Organization(
+                name=settings.organization_name,
+                display_name=f"RL Org {username_suffix}",
+            )
+            db_session.add(org)
+            db_session.commit()
 
         user = User(
             username=f"rluser{username_suffix}",

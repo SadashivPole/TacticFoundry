@@ -1849,7 +1849,10 @@ class TestLogout:
         client.cookies.set(settings.session_cookie_name, session_cookie)
         resp = client.post(
             "/api/v1/auth/logout",
-            headers={"X-CSRF-Token": raw_token},
+            headers={
+                "X-CSRF-Token": raw_token,
+                "Origin": "http://localhost:3000",
+            },
         )
         assert resp.status_code == 200, f"Logout failed: {resp.text}"
 

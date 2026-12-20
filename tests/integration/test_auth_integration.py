@@ -1744,7 +1744,8 @@ class TestLogout:
         from tacticfoundry.db.models import Organization, User, UserOrganization
 
         org = Organization(
-            name="default", display_name=f"Logout Org {username_suffix}"
+            name=f"logout-org-{username_suffix}",
+            display_name=f"Logout Org {username_suffix}",
         )
         db_session.add(org)
         db_session.commit()
@@ -1785,8 +1786,11 @@ class TestLogout:
             client, db_session, "a"
         )
 
+        # The session cookie value IS the composite token (selector:secret)
+        composite_token = session_cookie
+
         # Extract selector from the composite token
-        selector, _, _secret = raw_token.partition(":")
+        selector, _, _secret = composite_token.partition(":")
         db_session_obj = (
             db_session.query(DBSession)
             .filter(DBSession.selector == selector)
@@ -1795,10 +1799,10 @@ class TestLogout:
         assert db_session_obj is not None
         assert db_session_obj.is_revoked is False
 
-        # Logout using Bearer token
+        # Logout using Bearer token (the composite token)
         resp = client.post(
             "/api/v1/auth/logout",
-            headers={"Authorization": f"Bearer {raw_token}"},
+            headers={"Authorization": f"Bearer {composite_token}"},
         )
         assert resp.status_code == 200, f"Logout failed: {resp.text}"
 
@@ -1809,7 +1813,7 @@ class TestLogout:
         # Reusing the Bearer token should return 401
         resp2 = client.get(
             "/api/v1/auth/me",
-            headers={"Authorization": f"Bearer {raw_token}"},
+            headers={"Authorization": f"Bearer {composite_token}"},
         )
         assert resp2.status_code == 401
 
@@ -1823,7 +1827,7 @@ class TestLogout:
         )
 
         # Extract selector from the composite token
-        selector, _, _secret = raw_token.partition(":")
+        selector, _, _secret = session_cookie.partition(":")
         db_session_obj = (
             db_session.query(DBSession)
             .filter(DBSession.selector == selector)
@@ -1850,7 +1854,7 @@ class TestLogout:
         client.cookies.set(settings.session_cookie_name, session_cookie)
         resp = client.post(
             "/api/v1/auth/logout",
-            headers={"Authorization": f"Bearer {raw_token}"},
+            headers={"Authorization": f"Bearer {session_cookie}"},
         )
         assert resp.status_code == 401
 
@@ -1860,22 +1864,24 @@ class TestLogout:
         from tacticfoundry.db.models import Session as DBSession
 
         # Create two users
-        user1, raw_token1, _ = self._make_user_and_login(client, db_session, "d")
+        user1, raw_token1, session_cookie1 = self._make_user_and_login(
+            client, db_session, "d"
+        )
         user2, raw_token2, session_cookie2 = self._make_user_and_login(
             client, db_session, "e"
         )
 
-        # Logout user1 via Bearer token
+        # Logout user1 via Bearer token (composite token from cookie)
         resp = client.post(
             "/api/v1/auth/logout",
-            headers={"Authorization": f"Bearer {raw_token1}"},
+            headers={"Authorization": f"Bearer {session_cookie1}"},
         )
         assert resp.status_code == 200
 
         # user2's session should still be valid
         resp2 = client.get(
             "/api/v1/auth/me",
-            headers={"Authorization": f"Bearer {raw_token2}"},
+            headers={"Authorization": f"Bearer {session_cookie2}"},
         )
         assert resp2.status_code == 200, (
             f"User2 session should still be valid: {resp2.text}"

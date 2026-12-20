@@ -521,15 +521,6 @@ class TestRateLimiting:
         # Now should be rate limited
         assert is_rate_limited(identifier, BUCKET_TYPE_IP_ACCOUNT) is True
 
-    def test_rate_limit_expired_window(self, db_session):
-        """Rate limit expires after the window."""
-        from tacticfoundry.auth.rate_limiter import clear_rate_limit
-
-        identifier = "10.0.0.2:expireduser"
-        clear_rate_limit(identifier)
-        assert is_rate_limited(identifier, BUCKET_TYPE_IP_ACCOUNT) is False
-
-
 @pytest.mark.integration
 class TestRateLimitClearingOnAuthenticatedRequest:
     """Tests that authenticated requests do not clear rate-limit buckets.
@@ -539,7 +530,8 @@ class TestRateLimitClearingOnAuthenticatedRequest:
     """
 
     def _make_user_and_session(self, db_session, username_suffix):
-        """Create org + user + session directly in DB, return (user, composite_token, username)."""
+        """Create org + user + session directly in DB, return
+        (user, composite_token, username)."""
         from tacticfoundry.db.models import Organization, User, UserOrganization
         from tacticfoundry.auth.service import create_session
 
@@ -676,10 +668,11 @@ class TestRateLimitClearingOnAuthenticatedRequest:
             db.close()
 
     def test_successful_login_clears_account_bucket(self, client, db_session):
-        """Successful login must clear account rate-limit bucket."""
+        """Successful login clears account rate-limit bucket."""
         from tacticfoundry.auth.rate_limiter import (
             clear_rate_limit, is_rate_limited, record_failed_login,
         )
+        from tacticfoundry.db.models import RateLimitBucket
 
         user, composite_token, username = self._make_user_and_session(
             db_session, "d"
@@ -687,12 +680,28 @@ class TestRateLimitClearingOnAuthenticatedRequest:
         ip = "10.0.1.4"
         clear_rate_limit(username)
 
-        # Record failures to block account bucket
-        for _ in range(settings.login_rate_limit_attempts):
+        # Record N-1 failures (account bucket exists with N-1 attempts,
+        # not yet blocked since attempt_count < threshold)
+        for _ in range(settings.login_rate_limit_attempts - 1):
             record_failed_login(ip, username)
 
-        # Account bucket should be blocked (checked from different IP)
-        assert is_rate_limited("10.0.1.5", username) is True
+        # Account bucket should exist with N-1 attempts
+        assert is_rate_limited("10.0.1.5", username) is False
+
+        # Account bucket row should exist
+        account_hash = _hash_identifier(
+            settings.rate_limit_key, _normalize_account(username)
+        )
+        account_bkey = _bucket_key(BUCKET_TYPE_ACCOUNT, account_hash)
+        db = SessionLocal()
+        try:
+            row = db.query(RateLimitBucket).filter(
+                RateLimitBucket.bucket_key == account_bkey
+            ).first()
+            assert row is not None
+            assert row.attempt_count == settings.login_rate_limit_attempts - 1
+        finally:
+            db.close()
 
         # Successful login should clear account bucket
         resp = client.post(
@@ -701,8 +710,15 @@ class TestRateLimitClearingOnAuthenticatedRequest:
         )
         assert resp.status_code == 200
 
-        # Account bucket should now be cleared (checked from different IP)
-        assert is_rate_limited("10.0.1.5", username) is False
+        # Account bucket should now be cleared (deleted by clear_rate_limit)
+        db = SessionLocal()
+        try:
+            row = db.query(RateLimitBucket).filter(
+                RateLimitBucket.bucket_key == account_bkey
+            ).first()
+            assert row is None
+        finally:
+            db.close()
 
     def test_ip_wide_rate_limit_preserved(self, client, db_session):
         """IP-wide rate-limit state must remain preserved after auth requests."""

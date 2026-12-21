@@ -2160,6 +2160,9 @@ class TestCSRFTokenRotation:
             client = TestClient(app)
             try:
                 barrier.wait()  # Synchronize start with other thread
+                # Small delay to increase lock contention window,
+                # making it observable via pg_stat_activity.
+                time.sleep(0.1)
                 resp = client.post(
                     "/api/v1/auth/csrf-token",
                     headers={

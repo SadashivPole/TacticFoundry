@@ -2174,7 +2174,9 @@ class TestCSRFTokenRotation:
                         label_to_pid["holder"] = pid
                         # Hold the lock during the HTTP request to create
                         # observable lock contention for the waiter
-                        time.sleep(0.1)
+                        # Hold the lock during the HTTP request to create
+                        # observable lock contention for the waiter
+                        time.sleep(0.2)
                         resp = client.post(
                             "/api/v1/auth/csrf-token",
                             headers={

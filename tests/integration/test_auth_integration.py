@@ -2160,9 +2160,6 @@ class TestCSRFTokenRotation:
         # --- Synchronization primitives ---
         barrier = threading.Barrier(2)  # Synchronize thread start
 
-        # Request label to backend PID mapping
-        label_to_pid: dict = {}
-
         def do_rotation(is_holder):
             """Send HTTP POST to the real rotation endpoint."""
             client = TestClient(app)
@@ -2197,7 +2194,6 @@ class TestCSRFTokenRotation:
                     try:
                         db.execute(text("SELECT pg_advisory_lock(12345)"))
                         pid = db.execute(text("SELECT pg_backend_pid()")).scalar()
-                        label_to_pid["waiter"] = pid
                         resp = client.post(
                             "/api/v1/auth/csrf-token",
                             headers={

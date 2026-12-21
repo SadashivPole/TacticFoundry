@@ -2127,7 +2127,7 @@ class TestCSRFTokenRotation:
         in pg_stat_activity.
 
         pg_stat_activity is polled DURING concurrent execution to verify:
-          - waiting request has wait_event_type='Lock', wait_event='transactionid'
+          - waiting request has wait_event_type='Lock', wait_event='advisory'
           - pg_blocking_pids(waiting_pid) contains the exact holder PID
 
         The test FAILS if it cannot prove lock contention between the two
@@ -2160,7 +2160,10 @@ class TestCSRFTokenRotation:
         # --- Synchronization primitives ---
         barrier = threading.Barrier(2)  # Synchronize thread start
 
-        def do_rotation(is_holder: bool):
+        # Request label to backend PID mapping
+        label_to_pid: dict = {}
+
+        def do_rotation(is_holder):
             """Send HTTP POST to the real rotation endpoint."""
             client = TestClient(app)
             try:
@@ -2170,9 +2173,11 @@ class TestCSRFTokenRotation:
                     db = SessionLocal()
                     try:
                         db.execute(text("SELECT pg_advisory_lock(12345)"))
+                        pid = db.execute(text("SELECT pg_backend_pid()")).scalar()
+                        label_to_pid["holder"] = pid
                         # Hold the lock during the HTTP request to create
                         # observable lock contention for the waiter
-                        time.sleep(0.05)
+                        time.sleep(0.1)
                         resp = client.post(
                             "/api/v1/auth/csrf-token",
                             headers={
@@ -2191,9 +2196,8 @@ class TestCSRFTokenRotation:
                     db = SessionLocal()
                     try:
                         db.execute(text("SELECT pg_advisory_lock(12345)"))
-                        # Hold the lock during the HTTP request to create
-                        # observable lock contention for the waiter
-                        time.sleep(0.05)
+                        pid = db.execute(text("SELECT pg_backend_pid()")).scalar()
+                        label_to_pid["waiter"] = pid
                         resp = client.post(
                             "/api/v1/auth/csrf-token",
                             headers={
@@ -2225,7 +2229,7 @@ class TestCSRFTokenRotation:
                 wait_event_type = None
                 wait_event = None
                 blocker_pids = None
-                deadline = time.time() + 15
+                deadline = time.time() + 20
                 while time.time() < deadline and not (f1.done() and f2.done()):
                     inspect_db = SessionLocal()
                     try:
@@ -2263,6 +2267,15 @@ class TestCSRFTokenRotation:
                 )
                 assert blocker_pids, (
                     f"pg_blocking_pids({waiting_pid}) is empty - no blocker found"
+                )
+
+                holder_backend_pid = label_to_pid.get("holder")
+                assert holder_backend_pid is not None, (
+                    "Holder backend PID not captured"
+                )
+                assert holder_backend_pid in blocker_pids, (
+                    f"Holder PID {holder_backend_pid} not in "
+                    f"pg_blocking_pids({waiting_pid}) = {blocker_pids}"
                 )
 
                 # Wait for both to complete

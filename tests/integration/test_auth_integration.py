@@ -2176,7 +2176,9 @@ class TestCSRFTokenRotation:
                         # observable lock contention for the waiter
                         # Hold the lock during the HTTP request to create
                         # observable lock contention for the waiter
-                        time.sleep(0.5)
+                        # Hold the lock during the HTTP request to create
+                        # observable lock contention for the waiter
+                        time.sleep(1.0)
                         resp = client.post(
                             "/api/v1/auth/csrf-token",
                             headers={

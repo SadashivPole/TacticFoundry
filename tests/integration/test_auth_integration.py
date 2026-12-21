@@ -2172,7 +2172,8 @@ class TestCSRFTokenRotation:
                     # Holder: acquire advisory lock, make HTTP request, release lock
                     db = SessionLocal()
                     try:
-                        pid = db.execute(text("SELECT pg_advisory_lock(12345)")).scalar()
+                        db.execute(text("SELECT pg_advisory_lock(12345)"))
+                        pid = db.execute(text("SELECT pg_backend_pid()")).scalar()
                         label_to_pid["holder"] = pid
                         resp = client.post(
                             "/api/v1/auth/csrf-token",
@@ -2191,8 +2192,9 @@ class TestCSRFTokenRotation:
                     # Waiter: acquire advisory lock (blocks until holder releases)
                     db = SessionLocal()
                     try:
-                        pid = db.execute(text("SELECT pg_advisory_lock(12345)")).scalar()
+                        pid = db.execute(text("SELECT pg_backend_pid()")).scalar()
                         label_to_pid["waiter"] = pid
+                        db.execute(text("SELECT pg_advisory_lock(12345)"))
                         resp = client.post(
                             "/api/v1/auth/csrf-token",
                             headers={

@@ -2249,7 +2249,7 @@ class TestCSRFTokenRotation:
                                 break
                     finally:
                         inspect_db.close()
-                    time.sleep(0.005)
+                    time.sleep(0.002)
 
                 # Mandatory lock-contention assertion: the test must fail if
                 # it cannot prove the two requests contended for the lock.

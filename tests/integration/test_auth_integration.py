@@ -2220,19 +2220,6 @@ class TestCSRFTokenRotation:
                 and "sessions" in statement.lower()
                 and not holder_paused.is_set()
             ):
-                holder_pid = label_to_pid.get("holder")
-                conn_pid = None
-                try:
-                    raw_conn = getattr(conn, "connection", None)
-                    if raw_conn is not None:
-                        conn_pid = getattr(raw_conn, "backend_pid", None)
-                except Exception:  # noqa: BLE001
-                    pass
-
-                # Record holder PID from the actual connection
-                if conn_pid is not None:
-                    label_to_pid["holder"] = conn_pid
-
                 holder_paused.set()
                 # Hold the lock by blocking this thread until released.
                 holder_release.wait(timeout=15)

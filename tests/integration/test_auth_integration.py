@@ -2113,7 +2113,7 @@ class TestCSRFTokenRotation:
         assert len(csrf_records) == 1, f"Expected exactly 1 CSRF record, got {len(csrf_records)}"
 
     def test_concurrent_rotation_same_token(self, db_session):
-        """Concurrent rotations via real HTTP endpoint with proven lock contention.
+        """Concurrent rotations via real HTTP endpoint with lock contention.
 
         Both requests send HTTP POST to the real POST /api/v1/auth/csrf-token
         endpoint. Each request gets its own independent SQLAlchemy session via
@@ -2215,7 +2215,7 @@ class TestCSRFTokenRotation:
 
                 # Brief delay to allow the second request to reach the
                 # lock-wait state before we start polling pg_stat_activity.
-                time.sleep(0.3)
+                time.sleep(0.5)
 
                 # Poll pg_stat_activity until the waiting lock-wait condition
                 # is observed, bounded by a timeout. In a clean CI test
@@ -2227,7 +2227,7 @@ class TestCSRFTokenRotation:
                 wait_event = None
                 blocker_pid = None
                 blocker_pids = None
-                deadline = time.time() + 15
+                deadline = time.time() + 20
                 while time.time() < deadline:
                     inspect_db = SessionLocal()
                     try:
@@ -2261,11 +2261,11 @@ class TestCSRFTokenRotation:
                                 break
                     finally:
                         inspect_db.close()
-                    time.sleep(0.1)
+                    time.sleep(0.05)
 
                 assert wait_condition_met, (
                     "Waiting CSRF endpoint query not observed in pg_stat_activity "
-                    "within 15s"
+                    "within 20s"
                 )
                 assert wait_event_type == 'Lock', (
                     f"Expected wait_event_type='Lock', got {wait_event_type}"

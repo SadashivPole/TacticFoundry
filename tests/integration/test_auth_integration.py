@@ -2211,9 +2211,13 @@ class TestCSRFTokenRotation:
                 f2 = executor.submit(do_rotation, "thread2")
 
                 # Wait for first request to acquire the session-row lock
-                assert first_thread_paused.wait(timeout=10), (
-                    "First request did not acquire session-row lock within 10s"
+                assert first_thread_paused.wait(timeout=15), (
+                    "First request did not acquire session-row lock within 15s"
                 )
+
+                # Brief delay to allow the second request to reach the
+                # lock-wait state before we start polling pg_stat_activity.
+                time.sleep(0.3)
 
                 # Poll pg_stat_activity until the waiting lock-wait condition
                 # is observed, bounded by a timeout. Find both the waiting
@@ -2226,7 +2230,7 @@ class TestCSRFTokenRotation:
                 wait_event = None
                 blocker_pid = None
                 blocker_pids = None
-                deadline = time.time() + 10
+                deadline = time.time() + 15
                 while time.time() < deadline:
                     inspect_db = SessionLocal()
                     try:

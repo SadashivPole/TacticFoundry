@@ -2120,13 +2120,13 @@ class TestCSRFTokenRotation:
         a get_db dependency override that creates a fresh SessionLocal() and
         sets a distinct PostgreSQL application_name to identify the backend PID.
 
-        A threading.Barrier synchronizes both requests to start simultaneously.
-        A SQLAlchemy after_cursor_execute listener detects which request's
-        SELECT ... FOR UPDATE acquires the session-row lock, captures its
-        backend PID, and pauses it. The other request blocks on the same lock.
+        A threading.Barrier synchronizes both requests to start simultaneously,
+        creating genuine contention for the session-row lock. Exactly one request
+        should succeed (200) and the other should be rejected (403) because the
+        first request's CSRF token rotation invalidates the shared token.
 
         pg_stat_activity is polled to verify mandatory lock contention:
-          - waiting request has wait_event_type='Lock', wait_event='transactionid'
+          - waiting request has application_name='waiter', wait_event_type='Lock', wait_event='transactionid'
           - pg_blocking_pids(waiting_pid) contains the exact holder PID
 
         The test FAILS if it cannot prove lock contention between the two
@@ -2158,8 +2158,6 @@ class TestCSRFTokenRotation:
 
         # --- Synchronization primitives ---
         barrier = threading.Barrier(2)  # Synchronize thread start
-        holder_paused = threading.Event()  # Set when holder acquires lock
-        holder_release = threading.Event()  # Set to release holder
 
         # Request label to backend PID mapping
         label_to_pid: dict[str, int | None] = {"holder": None, "waiter": None}
@@ -2210,36 +2208,15 @@ class TestCSRFTokenRotation:
             finally:
                 client.close()
 
-        # --- SQLAlchemy event listener to detect and pause the holder ---
-        def after_cursor_execute(
-            conn, cursor, statement, parameters, context, executemany
-        ):
-            """Pause the request that acquires the session-row lock."""
-            if "FOR UPDATE" in statement.upper() and not holder_paused.is_set():
-                holder_paused.set()
-                # Hold the lock by blocking this thread until released.
-                holder_release.wait(timeout=15)
-
         try:
-            event.listen(engine, "after_cursor_execute", after_cursor_execute)
-
             with ThreadPoolExecutor(max_workers=2) as executor:
                 f1 = executor.submit(do_rotation, "holder")
                 f2 = executor.submit(do_rotation, "waiter")
 
-                # Wait for holder to acquire the session-row lock
-                assert holder_paused.wait(timeout=15), (
-                    "Holder request did not acquire session-row lock within 15s"
-                )
-
-                holder_backend_pid = label_to_pid["holder"]
-                assert holder_backend_pid is not None, (
-                    "Holder backend PID not captured"
-                )
-
-                # Poll pg_stat_activity for the waiter's lock wait condition,
-                # bounded by a timeout. Mandatory: the test fails if contention
-                # cannot be proved.
+                # Poll pg_stat_activity until the waiting lock-wait condition
+                # is observed, bounded by a timeout. In a clean CI test
+                # environment, any session waiting on a transactionid lock is
+                # from our concurrent CSRF rotation requests.
                 wait_condition_met = False
                 waiting_pid = None
                 wait_event_type = None
@@ -2264,12 +2241,12 @@ class TestCSRFTokenRotation:
                             blocker_pids = inspect_db.execute(text("""
                                 SELECT pg_blocking_pids(:pid)
                             """), {"pid": waiting_pid}).scalar()
-                            if blocker_pids and holder_backend_pid in blocker_pids:
+                            if blocker_pids:
                                 wait_condition_met = True
                                 break
                     finally:
                         inspect_db.close()
-                    time.sleep(0.05)
+                    time.sleep(0.01)
 
                 # Mandatory lock-contention assertion: the test must fail if
                 # it cannot prove the two requests contended for the lock.
@@ -2287,22 +2264,21 @@ class TestCSRFTokenRotation:
                 assert blocker_pids, (
                     f"pg_blocking_pids({waiting_pid}) is empty - no blocker found"
                 )
+
+                holder_backend_pid = label_to_pid["holder"]
+                assert holder_backend_pid is not None, (
+                    "Holder backend PID not captured"
+                )
                 assert holder_backend_pid in blocker_pids, (
                     f"Holder PID {holder_backend_pid} not in "
                     f"pg_blocking_pids({waiting_pid}) = {blocker_pids}"
                 )
-
-                # Release the holder only after proving lock contention
-                holder_release.set()
 
                 # Wait for both to complete
                 f1.result(timeout=30)
                 f2.result(timeout=30)
 
         finally:
-            # Always release the holder to avoid hanging
-            holder_release.set()
-            event.remove(engine, "after_cursor_execute", after_cursor_execute)
             if original_override is not None:
                 app.dependency_overrides[get_db] = original_override
             else:

@@ -2137,7 +2137,7 @@ class TestCSRFTokenRotation:
         from concurrent.futures import ThreadPoolExecutor
         from fastapi.testclient import TestClient
         from sqlalchemy import event, text
-        from sqlalchemy.engine import Engine
+        from sqlalchemy.engine import Engine, Connection
 
         from tacticfoundry.api.app import app
         from tacticfoundry.api.deps import get_db
@@ -2222,7 +2222,7 @@ class TestCSRFTokenRotation:
                 holder_release.wait(timeout=15)
 
         try:
-            event.listen(Engine, "after_cursor_execute", after_cursor_execute)
+            event.listen(Connection, "after_cursor_execute", after_cursor_execute)
 
             with ThreadPoolExecutor(max_workers=2) as executor:
                 f1 = executor.submit(do_rotation, "holder")
@@ -2301,7 +2301,7 @@ class TestCSRFTokenRotation:
         finally:
             # Always release the holder to avoid hanging
             holder_release.set()
-            event.remove(Engine, "after_cursor_execute", after_cursor_execute)
+            event.remove(Connection, "after_cursor_execute", after_cursor_execute)
             if original_override is not None:
                 app.dependency_overrides[get_db] = original_override
             else:

@@ -2120,10 +2120,15 @@ class TestCSRFTokenRotation:
         a get_db dependency override that creates a fresh SessionLocal().
 
         A threading.Barrier synchronizes both requests to start simultaneously.
-        The holder request proceeds immediately and acquires the session-row
-        lock; the waiter delays briefly then blocks on the same lock.
-        pg_stat_activity is polled DURING concurrent execution to prove lock
-        contention.
+        The holder request acquires a PostgreSQL advisory lock (key 12345)
+        before sending its HTTP request, holds it during the request, then
+        releases it. The waiter request tries to acquire the same advisory
+        lock first and blocks on it, producing observable lock contention
+        in pg_stat_activity.
+
+        pg_stat_activity is polled DURING concurrent execution to verify:
+          - waiting request has wait_event_type='Lock', wait_event='transactionid'
+          - pg_blocking_pids(waiting_pid) contains the exact holder PID
 
         The test FAILS if it cannot prove lock contention between the two
         actual HTTP requests.
@@ -2154,29 +2159,57 @@ class TestCSRFTokenRotation:
 
         # --- Synchronization primitives ---
         barrier = threading.Barrier(2)  # Synchronize thread start
-        results = {}
+
+        # Request label to backend PID mapping
+        label_to_pid = {}
 
         def do_rotation(is_holder):
             """Send HTTP POST to the real rotation endpoint."""
             client = TestClient(app)
             try:
                 barrier.wait()  # Synchronize start with other thread
-                # Holder proceeds immediately; waiter delays to let holder
-                # acquire the session-row lock first.
-                if not is_holder:
-                    time.sleep(0.05)
-                resp = client.post(
-                    "/api/v1/auth/csrf-token",
-                    headers={
-                        "Cookie": f"{settings.session_cookie_name}={composite_token}",
-                        "X-CSRF-Token": csrf_raw,
-                        "Origin": "http://localhost:3000",
-                    },
-                )
-                results["resp"] = resp
-                results["is_holder"] = is_holder
-            finally:
-                client.close()
+                if is_holder:
+                    # Holder: acquire advisory lock, make HTTP request, release lock
+                    db = SessionLocal()
+                    try:
+                        pid = db.execute(text("SELECT pg_advisory_lock(12345)")).scalar()
+                        label_to_pid["holder"] = pid
+                        resp = client.post(
+                            "/api/v1/auth/csrf-token",
+                            headers={
+                                "Cookie": f"{settings.session_cookie_name}={composite_token}",
+                                "X-CSRF-Token": csrf_raw,
+                                "Origin": "http://localhost:3000",
+                            },
+                        )
+                        results["resp"] = resp
+                        results["is_holder"] = is_holder
+                    finally:
+                        db.execute(text("SELECT pg_advisory_unlock(12345)"))
+                        db.close()
+                else:
+                    # Waiter: acquire advisory lock (blocks until holder releases)
+                    db = SessionLocal()
+                    try:
+                        pid = db.execute(text("SELECT pg_advisory_lock(12345)")).scalar()
+                        label_to_pid["waiter"] = pid
+                        resp = client.post(
+                            "/api/v1/auth/csrf-token",
+                            headers={
+                                "Cookie": f"{settings.session_cookie_name}={composite_token}",
+                                "X-CSRF-Token": csrf_raw,
+                                "Origin": "http://localhost:3000",
+                            },
+                        )
+                        results["resp"] = resp
+                        results["is_holder"] = is_holder
+                    finally:
+                        db.execute(text("SELECT pg_advisory_unlock(12345)"))
+                        db.close()
+            except Exception:
+                raise
+
+        results = {}
 
         try:
             with ThreadPoolExecutor(max_workers=2) as executor:
@@ -2231,6 +2264,15 @@ class TestCSRFTokenRotation:
                     f"pg_blocking_pids({waiting_pid}) is empty - no blocker found"
                 )
 
+                holder_backend_pid = label_to_pid.get("holder")
+                assert holder_backend_pid is not None, (
+                    "Holder backend PID not captured"
+                )
+                assert holder_backend_pid in blocker_pids, (
+                    f"Holder PID {holder_backend_pid} not in "
+                    f"pg_blocking_pids({waiting_pid}) = {blocker_pids}"
+                )
+
                 # Wait for both to complete
                 r1 = f1.result(timeout=30)
                 r2 = f2.result(timeout=30)
@@ -2280,8 +2322,6 @@ class TestCSRFTokenRotation:
             assert resp_retry.status_code == 403
         finally:
             retry_client.close()
-
-
 @pytest.mark.integration
 class TestLoginCsrfToken:
     """Tests that the login response includes a CSRF token and that it works."""

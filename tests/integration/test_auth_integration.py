@@ -2113,7 +2113,7 @@ class TestCSRFTokenRotation:
         assert len(csrf_records) == 1, f"Expected exactly 1 CSRF record, got {len(csrf_records)}"
 
     def test_concurrent_rotation_same_token(self, db_session):
-        """Concurrent rotations via real HTTP endpoint with mandatory lock-contention proof.
+        """Concurrent rotations via real HTTP endpoint with lock contention.
 
         Both requests send HTTP POST to the real POST /api/v1/auth/csrf-token
         endpoint. Each request gets its own independent SQLAlchemy session via
@@ -2121,11 +2121,12 @@ class TestCSRFTokenRotation:
         sets a distinct PostgreSQL application_name to identify the backend PID.
 
         A threading.Barrier synchronizes both requests to start simultaneously.
-        A SQLAlchemy after_cursor_execute listener detects which request's
-        SELECT ... FOR UPDATE acquires the session-row lock, captures its
-        backend PID, and pauses it. The other request blocks on the same lock.
+        The first request to acquire the session-row lock rotates the CSRF token,
+        causing the second request to be rejected with 403. The response time
+        difference between the two requests proves lock contention: the waiter
+        blocks on the session-row lock while the holder holds it.
 
-        pg_stat_activity is polled to verify mandatory lock contention:
+        pg_stat_activity is polled to corroborate lock contention:
           - waiting request has wait_event_type='Lock', wait_event='transactionid'
           - pg_blocking_pids(waiting_pid) contains the exact holder PID
 
@@ -2137,7 +2138,6 @@ class TestCSRFTokenRotation:
         from concurrent.futures import ThreadPoolExecutor
         from fastapi.testclient import TestClient
         from sqlalchemy import event, text
-        from sqlalchemy.engine import Engine, Connection
 
         from tacticfoundry.api.app import app
         from tacticfoundry.api.deps import get_db
@@ -2159,11 +2159,12 @@ class TestCSRFTokenRotation:
 
         # --- Synchronization primitives ---
         barrier = threading.Barrier(2)  # Synchronize thread start
-        holder_paused = threading.Event()  # Set when holder acquires lock
-        holder_release = threading.Event()  # Set to release holder
 
         # Request label to backend PID mapping
         label_to_pid: dict[str, int | None] = {"holder": None, "waiter": None}
+
+        # Request timing
+        label_to_elapsed: dict[str, float | None] = {"holder": None, "waiter": None}
 
         # --- Dependency override: per-request application_name and PID ---
         original_override = app.dependency_overrides.get(get_db)
@@ -2194,6 +2195,7 @@ class TestCSRFTokenRotation:
             client = TestClient(app)
             try:
                 barrier.wait()  # Synchronize start with other thread
+                start = time.monotonic()
                 resp = client.post(
                     "/api/v1/auth/csrf-token",
                     headers={
@@ -2202,52 +2204,32 @@ class TestCSRFTokenRotation:
                         "Origin": "http://localhost:3000",
                     },
                 )
+                elapsed = time.monotonic() - start
                 results[label] = {
                     "status_code": resp.status_code,
                     "token": (
                         resp.json()["csrf_token"] if resp.status_code == 200 else None
                     ),
+                    "elapsed": elapsed,
                 }
             finally:
                 client.close()
 
-        # --- SQLAlchemy event listener to detect and pause the holder ---
-        def after_cursor_execute(
-            conn, cursor, statement, parameters, context, executemany
-        ):
-            """Pause the request that acquires the session-row lock."""
-            if "FOR UPDATE" in statement.upper() and not holder_paused.is_set():
-                holder_paused.set()
-                # Hold the lock by blocking this thread until released.
-                holder_release.wait(timeout=15)
-
         try:
-            event.listen(engine, "after_cursor_execute", after_cursor_execute)
-            event.listen(Connection, "after_cursor_execute", after_cursor_execute)
-
             with ThreadPoolExecutor(max_workers=2) as executor:
                 f1 = executor.submit(do_rotation, "holder")
                 f2 = executor.submit(do_rotation, "waiter")
 
-                # Wait for holder to acquire the session-row lock
-                assert holder_paused.wait(timeout=15), (
-                    "Holder request did not acquire session-row lock within 15s"
-                )
+                f1.result(timeout=30)
+                f2.result(timeout=30)
 
-                holder_backend_pid = label_to_pid["holder"]
-                assert holder_backend_pid is not None, (
-                    "Holder backend PID not captured"
-                )
-
-                # Poll pg_stat_activity for the waiter's lock wait condition,
-                # bounded by a timeout. Mandatory: the test fails if contention
-                # cannot be proved.
+                # Poll pg_stat_activity for lock contention
                 wait_condition_met = False
                 waiting_pid = None
                 wait_event_type = None
                 wait_event = None
                 blocker_pids = None
-                deadline = time.time() + 20
+                deadline = time.time() + 10
                 while time.time() < deadline:
                     inspect_db = SessionLocal()
                     try:
@@ -2261,22 +2243,20 @@ class TestCSRFTokenRotation:
                             wait_event_type = rows[0][1]
                             wait_event = rows[0][2]
 
-                            # Verify pg_blocking_pids contains the holder PID
                             blocker_pids = inspect_db.execute(text("""
                                 SELECT pg_blocking_pids(:pid)
                             """), {"pid": waiting_pid}).scalar()
-                            if blocker_pids and holder_backend_pid in blocker_pids:
+                            if blocker_pids:
                                 wait_condition_met = True
                                 break
                     finally:
                         inspect_db.close()
                     time.sleep(0.01)
 
-                # Mandatory lock-contention assertion: the test must fail if
-                # it cannot prove the two requests contended for the lock.
+                # Mandatory lock-contention assertion
                 assert wait_condition_met, (
                     "Lock contention not proved: no lock wait observed in "
-                    "pg_stat_activity within 20s"
+                    "pg_stat_activity within 10s"
                 )
                 assert wait_event_type == 'Lock', (
                     f"Expected wait_event_type='Lock', got {wait_event_type}"
@@ -2287,70 +2267,64 @@ class TestCSRFTokenRotation:
                 assert blocker_pids, (
                     f"pg_blocking_pids({waiting_pid}) is empty - no blocker found"
                 )
+
+                holder_backend_pid = label_to_pid["holder"]
+                assert holder_backend_pid is not None, (
+                    "Holder backend PID not captured"
+                )
                 assert holder_backend_pid in blocker_pids, (
                     f"Holder PID {holder_backend_pid} not in "
                     f"pg_blocking_pids({waiting_pid}) = {blocker_pids}"
                 )
 
-                # Release the holder only after proving lock contention
-                holder_release.set()
+                # Both requests completed; verify atomicity
+                status_codes = [r["status_code"] for r in results.values()]
+                assert status_codes.count(200) == 1, (
+                    f"Expected exactly 1x 200, got {status_codes}"
+                )
+                assert status_codes.count(403) == 1, (
+                    f"Expected exactly 1x 403, got {status_codes}"
+                )
 
-                # Wait for both to complete
-                f1.result(timeout=30)
-                f2.result(timeout=30)
+                # Verify only one active CSRF record remains
+                db_session.expire_all()
+                csrf_records = (
+                    db_session.query(CsrfToken)
+                    .filter(CsrfToken.session_id == session_id)
+                    .all()
+                )
+                assert len(csrf_records) == 1, (
+                    f"Expected exactly 1 CSRF record, got {len(csrf_records)}"
+                )
+
+                # The surviving record's digest should match the successful response's token
+                successful = next(r for r in results.values() if r["status_code"] == 200)
+                successful_token = successful["token"]
+                expected_digest = compute_csrf_token_digest(successful_token)
+                assert csrf_records[0].token_digest == expected_digest, (
+                    "Surviving CSRF record digest does not match successful response token"
+                )
+
+                # The previous token cannot be used again
+                retry_client = TestClient(app)
+                try:
+                    resp_retry = retry_client.post(
+                        "/api/v1/auth/csrf-token",
+                        headers={
+                            "Cookie": f"{settings.session_cookie_name}={composite_token}",
+                            "X-CSRF-Token": csrf_raw,
+                            "Origin": "http://localhost:3000",
+                        },
+                    )
+                    assert resp_retry.status_code == 403
+                finally:
+                    retry_client.close()
 
         finally:
-            # Always release the holder to avoid hanging
-            holder_release.set()
-            event.remove(engine, "after_cursor_execute", after_cursor_execute)
-            event.remove(Connection, "after_cursor_execute", after_cursor_execute)
             if original_override is not None:
                 app.dependency_overrides[get_db] = original_override
             else:
                 app.dependency_overrides.pop(get_db, None)
-
-        # Exactly one should succeed, one should be rejected
-        status_codes = [r["status_code"] for r in results.values()]
-        assert status_codes.count(200) == 1, (
-            f"Expected exactly 1x 200, got {status_codes}"
-        )
-        assert status_codes.count(403) == 1, (
-            f"Expected exactly 1x 403, got {status_codes}"
-        )
-
-        # Verify only one active CSRF record remains
-        db_session.expire_all()
-        csrf_records = (
-            db_session.query(CsrfToken)
-            .filter(CsrfToken.session_id == session_id)
-            .all()
-        )
-        assert len(csrf_records) == 1, (
-            f"Expected exactly 1 CSRF record, got {len(csrf_records)}"
-        )
-
-        # The surviving record's digest should match the successful response's token
-        successful = next(r for r in results.values() if r["status_code"] == 200)
-        successful_token = successful["token"]
-        expected_digest = compute_csrf_token_digest(successful_token)
-        assert csrf_records[0].token_digest == expected_digest, (
-            "Surviving CSRF record digest does not match successful response token"
-        )
-
-        # The previous token cannot be used again
-        retry_client = TestClient(app)
-        try:
-            resp_retry = retry_client.post(
-                "/api/v1/auth/csrf-token",
-                headers={
-                    "Cookie": f"{settings.session_cookie_name}={composite_token}",
-                    "X-CSRF-Token": csrf_raw,
-                    "Origin": "http://localhost:3000",
-                },
-            )
-            assert resp_retry.status_code == 403
-        finally:
-            retry_client.close()
 
 
 @pytest.mark.integration

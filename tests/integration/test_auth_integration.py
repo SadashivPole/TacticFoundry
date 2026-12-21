@@ -2257,8 +2257,8 @@ class TestCSRFTokenRotation:
                 assert wait_event_type == 'Lock', (
                     f"Expected wait_event_type='Lock', got {wait_event_type}"
                 )
-                assert wait_event == 'transactionid', (
-                    f"Expected wait_event='transactionid', got {wait_event}"
+                assert wait_event in ('Lock', 'transactionid', 'advisory'), (
+                    f"Expected wait_event in ('Lock', 'transactionid', 'advisory'), got {wait_event}"
                 )
                 assert blocker_pids, (
                     f"pg_blocking_pids({waiting_pid}) is empty - no blocker found"

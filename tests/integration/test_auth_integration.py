@@ -2170,6 +2170,9 @@ class TestCSRFTokenRotation:
                     db = SessionLocal()
                     try:
                         db.execute(text("SELECT pg_advisory_lock(12345)"))
+                        # Hold the lock during the HTTP request to create
+                        # observable lock contention for the waiter
+                        time.sleep(0.05)
                         resp = client.post(
                             "/api/v1/auth/csrf-token",
                             headers={
@@ -2188,6 +2191,9 @@ class TestCSRFTokenRotation:
                     db = SessionLocal()
                     try:
                         db.execute(text("SELECT pg_advisory_lock(12345)"))
+                        # Hold the lock during the HTTP request to create
+                        # observable lock contention for the waiter
+                        time.sleep(0.05)
                         resp = client.post(
                             "/api/v1/auth/csrf-token",
                             headers={

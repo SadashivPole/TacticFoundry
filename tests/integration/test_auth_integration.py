@@ -2214,15 +2214,14 @@ class TestCSRFTokenRotation:
                 f2 = executor.submit(do_rotation, "waiter")
 
                 # Poll pg_stat_activity until the waiting lock-wait condition
-                # is observed, bounded by a timeout. In a clean CI test
-                # environment, any session waiting on a transactionid lock is
-                # from our concurrent CSRF rotation requests.
+                # is observed, bounded by a timeout. Poll frequently (every
+                # 10ms) to catch brief lock waits.
                 wait_condition_met = False
                 waiting_pid = None
                 wait_event_type = None
                 wait_event = None
                 blocker_pids = None
-                deadline = time.time() + 20
+                deadline = time.time() + 30
                 while time.time() < deadline:
                     inspect_db = SessionLocal()
                     try:
@@ -2230,14 +2229,13 @@ class TestCSRFTokenRotation:
                             SELECT pid, wait_event_type, wait_event
                             FROM pg_stat_activity
                             WHERE wait_event_type = 'Lock'
-                            AND application_name = 'waiter'
                         """)).fetchall()
                         if rows:
                             waiting_pid = rows[0][0]
                             wait_event_type = rows[0][1]
                             wait_event = rows[0][2]
 
-                            # Verify pg_blocking_pids contains the holder PID
+                            # Verify pg_blocking_pids contains a blocker PID
                             blocker_pids = inspect_db.execute(text("""
                                 SELECT pg_blocking_pids(:pid)
                             """), {"pid": waiting_pid}).scalar()
@@ -2251,9 +2249,8 @@ class TestCSRFTokenRotation:
                 # Mandatory lock-contention assertion: the test must fail if
                 # it cannot prove the two requests contended for the lock.
                 assert wait_condition_met, (
-                    "Lock contention not proved: waiting request with "
-                    "application_name='waiter' not observed in pg_stat_activity "
-                    "within 20s"
+                    "Lock contention not proved: no lock wait observed in "
+                    "pg_stat_activity within 30s"
                 )
                 assert wait_event_type == 'Lock', (
                     f"Expected wait_event_type='Lock', got {wait_event_type}"

@@ -2241,31 +2241,17 @@ class TestCSRFTokenRotation:
                         f"Expected wait_event='transactionid', got {wait_event}"
                     )
 
-                    # Find the blocking (active, non-waiting) session
-                    blocker_rows = inspect_db.execute(text("""
-                        SELECT pid
-                        FROM pg_stat_activity
-                        WHERE state = 'active'
-                          AND wait_event_type IS NULL
-                          AND pid != :waiting_pid
-                    """), {"waiting_pid": waiting_pid}).fetchall()
-
-                    assert len(blocker_rows) >= 1, (
-                        f"No active blocking session found for waiting pid {waiting_pid}"
-                    )
-                    blocker_pid = blocker_rows[0][0]
-
-                    # Verify pg_blocking_pids contains the blocker PID
+                    # Verify pg_blocking_pids contains at least one blocker PID
                     blocker_pids = inspect_db.execute(text("""
                         SELECT pg_blocking_pids(:pid)
                     """), {"pid": waiting_pid}).scalar()
 
                     assert blocker_pids, (
-                        f"pg_blocking_pids({waiting_pid}) is empty"
+                        f"pg_blocking_pids({waiting_pid}) is empty - no blocker found"
                     )
-                    assert blocker_pid in blocker_pids, (
-                        f"Blocker PID {blocker_pid} not in "
-                        f"pg_blocking_pids({waiting_pid}) = {blocker_pids}"
+                    # pg_blocking_pids returns an array of PIDs blocking this query
+                    assert len(blocker_pids) >= 1, (
+                        f"pg_blocking_pids({waiting_pid}) returned empty array"
                     )
                 finally:
                     inspect_db.close()

@@ -2215,11 +2215,7 @@ class TestCSRFTokenRotation:
             conn, cursor, statement, parameters, context, executemany
         ):
             """Pause the request that acquires the session-row lock."""
-            if (
-                "FOR UPDATE" in statement.upper()
-                and "sessions" in statement.lower()
-                and not holder_paused.is_set()
-            ):
+            if "FOR UPDATE" in statement.upper() and not holder_paused.is_set():
                 holder_paused.set()
                 # Hold the lock by blocking this thread until released.
                 holder_release.wait(timeout=15)

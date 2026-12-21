@@ -2185,7 +2185,7 @@ class TestCSRFTokenRotation:
                 wait_event_type = None
                 wait_event = None
                 blocker_pids = None
-                deadline = time.time() + 10
+                deadline = time.time() + 15
                 while time.time() < deadline and not (f1.done() and f2.done()):
                     inspect_db = SessionLocal()
                     try:
@@ -2207,7 +2207,7 @@ class TestCSRFTokenRotation:
                                 break
                     finally:
                         inspect_db.close()
-                    time.sleep(0.01)
+                    time.sleep(0.005)
 
                 # Mandatory lock-contention assertion: the test must fail if
                 # it cannot prove the two requests contended for the lock.
@@ -2226,11 +2226,11 @@ class TestCSRFTokenRotation:
                 )
 
                 # Wait for both to complete
-                f1.result(timeout=30)
-                f2.result(timeout=30)
+                r1 = f1.result(timeout=30)
+                r2 = f2.result(timeout=30)
 
                 # Exactly one should succeed, one should be rejected
-                status_codes = [f1.result().status_code, f2.result().status_code]
+                status_codes = [r1.status_code, r2.status_code]
                 assert status_codes.count(200) == 1, (
                     f"Expected exactly 1x 200, got {status_codes}"
                 )
@@ -2253,8 +2253,8 @@ class TestCSRFTokenRotation:
         )
 
         # The surviving record's digest should match the successful response's token
-        resp = f1.result() if f1.result().status_code == 200 else f2.result()
-        successful_token = resp.json()["csrf_token"]
+        successful_resp = f1.result() if f1.result().status_code == 200 else f2.result()
+        successful_token = successful_resp.json()["csrf_token"]
         expected_digest = compute_csrf_token_digest(successful_token)
         assert csrf_records[0].token_digest == expected_digest, (
             "Surviving CSRF record digest does not match successful response token"

@@ -2120,9 +2120,10 @@ class TestCSRFTokenRotation:
         a get_db dependency override that creates a fresh SessionLocal().
 
         A threading.Barrier synchronizes both requests to start simultaneously.
-        The first request to acquire the session-row lock rotates the CSRF token,
-        causing the second request to be rejected with 403. pg_stat_activity is
-        polled DURING concurrent execution to prove lock contention.
+        The holder request proceeds immediately and acquires the session-row
+        lock; the waiter delays briefly then blocks on the same lock.
+        pg_stat_activity is polled DURING concurrent execution to prove lock
+        contention.
 
         The test FAILS if it cannot prove lock contention between the two
         actual HTTP requests.
@@ -2155,14 +2156,15 @@ class TestCSRFTokenRotation:
         barrier = threading.Barrier(2)  # Synchronize thread start
         results = {}
 
-        def do_rotation():
+        def do_rotation(is_holder):
             """Send HTTP POST to the real rotation endpoint."""
             client = TestClient(app)
             try:
                 barrier.wait()  # Synchronize start with other thread
-                # Small delay to increase lock contention window,
-                # making it observable via pg_stat_activity.
-                time.sleep(0.1)
+                # Holder proceeds immediately; waiter delays to let holder
+                # acquire the session-row lock first.
+                if not is_holder:
+                    time.sleep(0.05)
                 resp = client.post(
                     "/api/v1/auth/csrf-token",
                     headers={
@@ -2172,13 +2174,14 @@ class TestCSRFTokenRotation:
                     },
                 )
                 results["resp"] = resp
+                results["is_holder"] = is_holder
             finally:
                 client.close()
 
         try:
             with ThreadPoolExecutor(max_workers=2) as executor:
-                f1 = executor.submit(do_rotation)
-                f2 = executor.submit(do_rotation)
+                f1 = executor.submit(do_rotation, True)   # holder
+                f2 = executor.submit(do_rotation, False)  # waiter
 
                 # Poll pg_stat_activity while requests are running,
                 # bounded by a timeout. Mandatory: the test fails if contention
@@ -2256,7 +2259,7 @@ class TestCSRFTokenRotation:
         )
 
         # The surviving record's digest should match the successful response's token
-        successful_resp = f1.result() if f1.result().status_code == 200 else f2.result()
+        successful_resp = r1 if r1.status_code == 200 else r2
         successful_token = successful_resp.json()["csrf_token"]
         expected_digest = compute_csrf_token_digest(successful_token)
         assert csrf_records[0].token_digest == expected_digest, (

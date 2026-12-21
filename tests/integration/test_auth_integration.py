@@ -2222,6 +2222,7 @@ class TestCSRFTokenRotation:
                 holder_release.wait(timeout=15)
 
         try:
+            event.listen(engine, "after_cursor_execute", after_cursor_execute)
             event.listen(Connection, "after_cursor_execute", after_cursor_execute)
 
             with ThreadPoolExecutor(max_workers=2) as executor:
@@ -2301,6 +2302,7 @@ class TestCSRFTokenRotation:
         finally:
             # Always release the holder to avoid hanging
             holder_release.set()
+            event.remove(engine, "after_cursor_execute", after_cursor_execute)
             event.remove(Connection, "after_cursor_execute", after_cursor_execute)
             if original_override is not None:
                 app.dependency_overrides[get_db] = original_override

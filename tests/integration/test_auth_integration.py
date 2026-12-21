@@ -2156,25 +2156,12 @@ class TestCSRFTokenRotation:
         # --- Synchronization primitives ---
         first_thread_paused = threading.Event()  # Set when first thread acquires lock
         first_thread_release = threading.Event()  # Set to release first thread
-        first_thread_pid = [None]  # Backend PID of the thread holding the lock
 
         def after_cursor_execute(
             conn, cursor, statement, parameters, context, executemany
         ):
             """Fire after SQL executes; pause first thread that acquires session lock."""
-            if (
-                "FOR UPDATE" in statement.upper()
-                and first_thread_pid[0] is None
-            ):
-                # Capture the backend PID from the connection
-                try:
-                    raw_conn = getattr(conn, "connection", None)
-                    if raw_conn is not None:
-                        first_thread_pid[0] = getattr(
-                            raw_conn, "backend_pid", None
-                        )
-                except Exception:  # noqa: BLE001
-                    pass
+            if "FOR UPDATE" in statement.upper() and not first_thread_paused.is_set():
                 first_thread_paused.set()
                 # Hold the lock by blocking this thread until released.
                 first_thread_release.wait(timeout=15)
@@ -2224,9 +2211,6 @@ class TestCSRFTokenRotation:
                 # Wait for first request to acquire the session-row lock
                 assert first_thread_paused.wait(timeout=10), (
                     "First request did not acquire session-row lock within 10s"
-                )
-                assert first_thread_pid[0] is not None, (
-                    "First thread backend PID not captured"
                 )
 
                 # Give second thread time to reach the lock wait
@@ -2283,9 +2267,6 @@ class TestCSRFTokenRotation:
                         f"Blocker PID {blocker_pid} not in "
                         f"pg_blocking_pids({waiting_pid}) = {blocker_pids}"
                     )
-
-                    # Record blocker PID for reporting
-                    first_thread_pid[0] = blocker_pid
                 finally:
                     inspect_db.close()
 

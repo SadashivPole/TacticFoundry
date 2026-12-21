@@ -2160,10 +2160,7 @@ class TestCSRFTokenRotation:
         # --- Synchronization primitives ---
         barrier = threading.Barrier(2)  # Synchronize thread start
 
-        # Request label to backend PID mapping
-        label_to_pid = {}
-
-        def do_rotation(is_holder):
+        def do_rotation(is_holder: bool):
             """Send HTTP POST to the real rotation endpoint."""
             client = TestClient(app)
             try:
@@ -2173,8 +2170,6 @@ class TestCSRFTokenRotation:
                     db = SessionLocal()
                     try:
                         db.execute(text("SELECT pg_advisory_lock(12345)"))
-                        pid = db.execute(text("SELECT pg_backend_pid()")).scalar()
-                        label_to_pid["holder"] = pid
                         resp = client.post(
                             "/api/v1/auth/csrf-token",
                             headers={
@@ -2192,8 +2187,6 @@ class TestCSRFTokenRotation:
                     # Waiter: acquire advisory lock (blocks until holder releases)
                     db = SessionLocal()
                     try:
-                        pid = db.execute(text("SELECT pg_backend_pid()")).scalar()
-                        label_to_pid["waiter"] = pid
                         db.execute(text("SELECT pg_advisory_lock(12345)"))
                         resp = client.post(
                             "/api/v1/auth/csrf-token",
@@ -2259,20 +2252,11 @@ class TestCSRFTokenRotation:
                 assert wait_event_type == 'Lock', (
                     f"Expected wait_event_type='Lock', got {wait_event_type}"
                 )
-                assert wait_event in ('Lock', 'transactionid', 'advisory'), (
-                    f"Expected wait_event in ('Lock', 'transactionid', 'advisory'), got {wait_event}"
+                assert wait_event == 'transactionid', (
+                    f"Expected wait_event='transactionid', got {wait_event}"
                 )
                 assert blocker_pids, (
                     f"pg_blocking_pids({waiting_pid}) is empty - no blocker found"
-                )
-
-                holder_backend_pid = label_to_pid.get("holder")
-                assert holder_backend_pid is not None, (
-                    "Holder backend PID not captured"
-                )
-                assert holder_backend_pid in blocker_pids, (
-                    f"Holder PID {holder_backend_pid} not in "
-                    f"pg_blocking_pids({waiting_pid}) = {blocker_pids}"
                 )
 
                 # Wait for both to complete

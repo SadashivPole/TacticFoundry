@@ -2120,14 +2120,16 @@ class TestCSRFTokenRotation:
         a get_db dependency override that creates a fresh SessionLocal().
 
         A SQLAlchemy after_cursor_execute event listener detects when the first
-        request's SELECT ... FOR UPDATE acquires the session-row lock and pauses
-        that thread. The second request then blocks on the same lock. A separate
-        database connection inspects pg_stat_activity to verify:
+        request's SELECT ... FOR UPDATE acquires the session-row lock, captures
+        its backend PID, and pauses that thread. The second request then blocks
+        on the same lock. A separate database connection polls pg_stat_activity
+        to verify:
+          - waiting request's query contains 'SELECT ... FOR UPDATE' on sessions
           - waiting request has wait_event_type='Lock', wait_event='transactionid'
-          - pg_blocking_pids(waiting_pid) contains the blocking request's backend PID
+          - pg_blocking_pids(waiting_pid) contains the first request's backend PID
 
-        Only after observing actual PostgreSQL lock contention is the first
-        request released. Bounded timeouts prevent CI hangs.
+        Only after observing actual PostgreSQL lock contention tied to the two
+        requests is the first request released. Bounded polling prevents CI hangs.
         """
         import threading
         import time
@@ -2156,12 +2158,25 @@ class TestCSRFTokenRotation:
         # --- Synchronization primitives ---
         first_thread_paused = threading.Event()  # Set when first thread acquires lock
         first_thread_release = threading.Event()  # Set to release first thread
+        first_thread_pid = [None]  # Backend PID of the thread holding the lock
 
         def after_cursor_execute(
             conn, cursor, statement, parameters, context, executemany
         ):
-            """Fire after SQL executes; pause first thread that acquires session lock."""
-            if "FOR UPDATE" in statement.upper() and not first_thread_paused.is_set():
+            """Fire after SQL executes; capture PID and pause first thread."""
+            if (
+                "FOR UPDATE" in statement.upper()
+                and "sessions" in statement.lower()
+                and first_thread_pid[0] is None
+                and not first_thread_paused.is_set()
+            ):
+                # Capture the backend PID of the connection holding the lock
+                try:
+                    raw_conn = getattr(conn, "connection", None)
+                    if raw_conn is not None:
+                        first_thread_pid[0] = getattr(raw_conn, "backend_pid", None)
+                except Exception:  # noqa: BLE001
+                    pass
                 first_thread_paused.set()
                 # Hold the lock by blocking this thread until released.
                 first_thread_release.wait(timeout=15)
@@ -2212,49 +2227,58 @@ class TestCSRFTokenRotation:
                 assert first_thread_paused.wait(timeout=10), (
                     "First request did not acquire session-row lock within 10s"
                 )
+                assert first_thread_pid[0] is not None, (
+                    "First thread backend PID not captured"
+                )
 
-                # Give second thread time to reach the lock wait
-                time.sleep(0.5)
+                # Poll pg_stat_activity until the waiting lock-wait condition
+                # is observed, bounded by a timeout.
+                wait_condition_met = False
+                waiting_pid = None
+                wait_event_type = None
+                wait_event = None
+                blocker_pids = None
+                deadline = time.time() + 10
+                while time.time() < deadline:
+                    inspect_db = SessionLocal()
+                    try:
+                        rows = inspect_db.execute(text("""
+                            SELECT pid, query, wait_event_type, wait_event
+                            FROM pg_stat_activity
+                            WHERE wait_event_type = 'Lock'
+                              AND query ILIKE '%FOR UPDATE%'
+                              AND query ILIKE '%sessions%'
+                        """)).fetchall()
+                        if rows:
+                            waiting_pid = rows[0][0]
+                            wait_event_type = rows[0][2]
+                            wait_event = rows[0][3]
+                            blocker_pids = inspect_db.execute(text("""
+                                SELECT pg_blocking_pids(:pid)
+                            """), {"pid": waiting_pid}).scalar()
+                            wait_condition_met = True
+                            break
+                    finally:
+                        inspect_db.close()
+                    time.sleep(0.1)
 
-                # --- Verify PostgreSQL lock contention via pg_stat_activity ---
-                inspect_db = SessionLocal()
-                try:
-                    # Find the waiting request
-                    waiting_rows = inspect_db.execute(text("""
-                        SELECT pid, wait_event_type, wait_event
-                        FROM pg_stat_activity
-                        WHERE wait_event_type = 'Lock'
-                    """)).fetchall()
-
-                    assert len(waiting_rows) >= 1, (
-                        f"No lock-waiting queries found: {waiting_rows}"
-                    )
-
-                    waiting_pid = waiting_rows[0][0]
-                    wait_event_type = waiting_rows[0][1]
-                    wait_event = waiting_rows[0][2]
-
-                    assert wait_event_type == 'Lock', (
-                        f"Expected wait_event_type='Lock', got {wait_event_type}"
-                    )
-                    assert wait_event == 'transactionid', (
-                        f"Expected wait_event='transactionid', got {wait_event}"
-                    )
-
-                    # Verify pg_blocking_pids contains at least one blocker PID
-                    blocker_pids = inspect_db.execute(text("""
-                        SELECT pg_blocking_pids(:pid)
-                    """), {"pid": waiting_pid}).scalar()
-
-                    assert blocker_pids, (
-                        f"pg_blocking_pids({waiting_pid}) is empty - no blocker found"
-                    )
-                    # pg_blocking_pids returns an array of PIDs blocking this query
-                    assert len(blocker_pids) >= 1, (
-                        f"pg_blocking_pids({waiting_pid}) returned empty array"
-                    )
-                finally:
-                    inspect_db.close()
+                assert wait_condition_met, (
+                    "Waiting CSRF endpoint query not observed in pg_stat_activity "
+                    "within 10s"
+                )
+                assert wait_event_type == 'Lock', (
+                    f"Expected wait_event_type='Lock', got {wait_event_type}"
+                )
+                assert wait_event == 'transactionid', (
+                    f"Expected wait_event='transactionid', got {wait_event}"
+                )
+                assert blocker_pids, (
+                    f"pg_blocking_pids({waiting_pid}) is empty - no blocker found"
+                )
+                assert first_thread_pid[0] in blocker_pids, (
+                    f"First thread PID {first_thread_pid[0]} not in "
+                    f"pg_blocking_pids({waiting_pid}) = {blocker_pids}"
+                )
 
                 # Release the first request (allows it to commit)
                 first_thread_release.set()
@@ -2301,15 +2325,19 @@ class TestCSRFTokenRotation:
         )
 
         # The previous token cannot be used again
-        resp_retry = TestClient(app).post(
-            "/api/v1/auth/csrf-token",
-            headers={
-                "Cookie": f"{settings.session_cookie_name}={composite_token}",
-                "X-CSRF-Token": csrf_raw,
-                "Origin": "http://localhost:3000",
-            },
-        )
-        assert resp_retry.status_code == 403
+        retry_client = TestClient(app)
+        try:
+            resp_retry = retry_client.post(
+                "/api/v1/auth/csrf-token",
+                headers={
+                    "Cookie": f"{settings.session_cookie_name}={composite_token}",
+                    "X-CSRF-Token": csrf_raw,
+                    "Origin": "http://localhost:3000",
+                },
+            )
+            assert resp_retry.status_code == 403
+        finally:
+            retry_client.close()
 
 
 @pytest.mark.integration

@@ -2232,11 +2232,14 @@ class TestCSRFTokenRotation:
                             wait_event_type = rows[0][1]
                             wait_event = rows[0][2]
 
+                            wait_condition_met = True
+
                             blocker_pids = inspect_db.execute(text("""
                                 SELECT pg_blocking_pids(:pid)
                             """), {"pid": waiting_pid}).scalar()
                             if blocker_pids:
-                                wait_condition_met = True
+                                holder_backend_pid = blocker_pids[0] if isinstance(blocker_pids, list) else blocker_pids
+                                label_to_pid["holder"] = holder_backend_pid
                                 break
                     finally:
                         inspect_db.close()

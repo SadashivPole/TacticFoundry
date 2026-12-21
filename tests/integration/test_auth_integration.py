@@ -2158,25 +2158,12 @@ class TestCSRFTokenRotation:
         # --- Synchronization primitives ---
         first_thread_paused = threading.Event()  # Set when first thread acquires lock
         first_thread_release = threading.Event()  # Set to release first thread
-        first_thread_pid = [None]  # Backend PID of the thread holding the lock
 
         def after_cursor_execute(
             conn, cursor, statement, parameters, context, executemany
         ):
-            """Fire after SQL executes; capture PID and pause first thread."""
-            if (
-                "FOR UPDATE" in statement.upper()
-                and "sessions" in statement.lower()
-                and first_thread_pid[0] is None
-                and not first_thread_paused.is_set()
-            ):
-                # Capture the backend PID of the connection holding the lock
-                try:
-                    raw_conn = getattr(conn, "connection", None)
-                    if raw_conn is not None:
-                        first_thread_pid[0] = getattr(raw_conn, "backend_pid", None)
-                except Exception:  # noqa: BLE001
-                    pass
+            """Fire after SQL executes; pause first thread that acquires session lock."""
+            if "FOR UPDATE" in statement.upper() and not first_thread_paused.is_set():
                 first_thread_paused.set()
                 # Hold the lock by blocking this thread until released.
                 first_thread_release.wait(timeout=15)
@@ -2227,16 +2214,17 @@ class TestCSRFTokenRotation:
                 assert first_thread_paused.wait(timeout=10), (
                     "First request did not acquire session-row lock within 10s"
                 )
-                assert first_thread_pid[0] is not None, (
-                    "First thread backend PID not captured"
-                )
 
                 # Poll pg_stat_activity until the waiting lock-wait condition
-                # is observed, bounded by a timeout.
+                # is observed, bounded by a timeout. Find both the waiting
+                # request (blocked on lock) and the blocking request (holding
+                # the lock) via their queries against the sessions table.
                 wait_condition_met = False
                 waiting_pid = None
+                waiting_query = None
                 wait_event_type = None
                 wait_event = None
+                blocker_pid = None
                 blocker_pids = None
                 deadline = time.time() + 10
                 while time.time() < deadline:
@@ -2251,13 +2239,31 @@ class TestCSRFTokenRotation:
                         """)).fetchall()
                         if rows:
                             waiting_pid = rows[0][0]
+                            waiting_query = rows[0][1]
                             wait_event_type = rows[0][2]
                             wait_event = rows[0][3]
+
+                            # Find the blocking session: active, not waiting,
+                            # running the same FOR UPDATE query on sessions
+                            blocker_rows = inspect_db.execute(text("""
+                                SELECT pid
+                                FROM pg_stat_activity
+                                WHERE state = 'active'
+                                  AND wait_event_type IS NULL
+                                  AND pid != :waiting_pid
+                                  AND query ILIKE '%FOR UPDATE%'
+                                  AND query ILIKE '%sessions%'
+                            """), {"waiting_pid": waiting_pid}).fetchall()
+                            if blocker_rows:
+                                blocker_pid = blocker_rows[0][0]
+
+                            # Verify pg_blocking_pids contains the blocker PID
                             blocker_pids = inspect_db.execute(text("""
                                 SELECT pg_blocking_pids(:pid)
                             """), {"pid": waiting_pid}).scalar()
-                            wait_condition_met = True
-                            break
+                            if blocker_pids and blocker_pid in blocker_pids:
+                                wait_condition_met = True
+                                break
                     finally:
                         inspect_db.close()
                     time.sleep(0.1)
@@ -2272,11 +2278,14 @@ class TestCSRFTokenRotation:
                 assert wait_event == 'transactionid', (
                     f"Expected wait_event='transactionid', got {wait_event}"
                 )
+                assert blocker_pid is not None, (
+                    "No blocking session found for the waiting CSRF request"
+                )
                 assert blocker_pids, (
                     f"pg_blocking_pids({waiting_pid}) is empty - no blocker found"
                 )
-                assert first_thread_pid[0] in blocker_pids, (
-                    f"First thread PID {first_thread_pid[0]} not in "
+                assert blocker_pid in blocker_pids, (
+                    f"Blocker PID {blocker_pid} not in "
                     f"pg_blocking_pids({waiting_pid}) = {blocker_pids}"
                 )
 

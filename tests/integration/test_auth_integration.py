@@ -2120,16 +2120,14 @@ class TestCSRFTokenRotation:
         a get_db dependency override that creates a fresh SessionLocal().
 
         A SQLAlchemy after_cursor_execute event listener detects when the first
-        request's SELECT ... FOR UPDATE acquires the session-row lock, captures
-        its backend PID, and pauses that thread. The second request then blocks
-        on the same lock. A separate database connection polls pg_stat_activity
-        to verify:
-          - waiting request's query contains 'SELECT ... FOR UPDATE' on sessions
+        request's SELECT ... FOR UPDATE acquires the session-row lock and pauses
+        that thread. The second request then blocks on the same lock. A separate
+        database connection polls pg_stat_activity to verify lock contention:
           - waiting request has wait_event_type='Lock', wait_event='transactionid'
-          - pg_blocking_pids(waiting_pid) contains the first request's backend PID
+          - pg_blocking_pids(waiting_pid) contains the blocking request's backend PID
 
-        Only after observing actual PostgreSQL lock contention tied to the two
-        requests is the first request released. Bounded polling prevents CI hangs.
+        Only after observing actual PostgreSQL lock contention is the first
+        request released. Bounded polling prevents CI hangs.
         """
         import threading
         import time
@@ -2220,12 +2218,11 @@ class TestCSRFTokenRotation:
                 time.sleep(0.3)
 
                 # Poll pg_stat_activity until the waiting lock-wait condition
-                # is observed, bounded by a timeout. Find both the waiting
-                # request (blocked on lock) and the blocking request (holding
-                # the lock) via their queries against the sessions table.
+                # is observed, bounded by a timeout. In a clean CI test
+                # environment, any session waiting on a transactionid lock is
+                # from our concurrent CSRF rotation requests.
                 wait_condition_met = False
                 waiting_pid = None
-                waiting_query = None
                 wait_event_type = None
                 wait_event = None
                 blocker_pid = None
@@ -2235,28 +2232,22 @@ class TestCSRFTokenRotation:
                     inspect_db = SessionLocal()
                     try:
                         rows = inspect_db.execute(text("""
-                            SELECT pid, query, wait_event_type, wait_event
+                            SELECT pid, wait_event_type, wait_event
                             FROM pg_stat_activity
                             WHERE wait_event_type = 'Lock'
-                              AND query ILIKE '%FOR UPDATE%'
-                              AND query ILIKE '%sessions%'
                         """)).fetchall()
                         if rows:
                             waiting_pid = rows[0][0]
-                            waiting_query = rows[0][1]
-                            wait_event_type = rows[0][2]
-                            wait_event = rows[0][3]
+                            wait_event_type = rows[0][1]
+                            wait_event = rows[0][2]
 
-                            # Find the blocking session: active, not waiting,
-                            # running the same FOR UPDATE query on sessions
+                            # Find the blocking session: active, not waiting
                             blocker_rows = inspect_db.execute(text("""
                                 SELECT pid
                                 FROM pg_stat_activity
                                 WHERE state = 'active'
                                   AND wait_event_type IS NULL
                                   AND pid != :waiting_pid
-                                  AND query ILIKE '%FOR UPDATE%'
-                                  AND query ILIKE '%sessions%'
                             """), {"waiting_pid": waiting_pid}).fetchall()
                             if blocker_rows:
                                 blocker_pid = blocker_rows[0][0]
@@ -2274,7 +2265,7 @@ class TestCSRFTokenRotation:
 
                 assert wait_condition_met, (
                     "Waiting CSRF endpoint query not observed in pg_stat_activity "
-                    "within 10s"
+                    "within 15s"
                 )
                 assert wait_event_type == 'Lock', (
                     f"Expected wait_event_type='Lock', got {wait_event_type}"

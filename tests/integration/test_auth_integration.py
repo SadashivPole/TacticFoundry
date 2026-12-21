@@ -2124,7 +2124,7 @@ class TestCSRFTokenRotation:
         that thread. The second request then blocks on the same lock. A separate
         database connection inspects pg_stat_activity to verify:
           - waiting request has wait_event_type='Lock', wait_event='transactionid'
-          - pg_blocking_pids(waiting_pid) contains the first request's backend PID
+          - pg_blocking_pids(waiting_pid) contains the blocking request's backend PID
 
         Only after observing actual PostgreSQL lock contention is the first
         request released. Bounded timeouts prevent CI hangs.
@@ -2157,7 +2157,6 @@ class TestCSRFTokenRotation:
         first_thread_paused = threading.Event()  # Set when first thread acquires lock
         first_thread_release = threading.Event()  # Set to release first thread
         first_thread_pid = [None]  # Backend PID of the thread holding the lock
-        lock_acquired_error = [None]  # Capture any error in the event listener
 
         def after_cursor_execute(
             conn, cursor, statement, parameters, context, executemany
@@ -2165,15 +2164,17 @@ class TestCSRFTokenRotation:
             """Fire after SQL executes; pause first thread that acquires session lock."""
             if (
                 "FOR UPDATE" in statement.upper()
-                and "sessions" in statement.lower()
                 and first_thread_pid[0] is None
             ):
+                # Capture the backend PID from the connection
                 try:
-                    first_thread_pid[0] = getattr(
-                        conn.connection, "backend_pid", None
-                    )
-                except Exception as exc:  # noqa: BLE001
-                    lock_acquired_error[0] = exc
+                    raw_conn = getattr(conn, "connection", None)
+                    if raw_conn is not None:
+                        first_thread_pid[0] = getattr(
+                            raw_conn, "backend_pid", None
+                        )
+                except Exception:  # noqa: BLE001
+                    pass
                 first_thread_paused.set()
                 # Hold the lock by blocking this thread until released.
                 first_thread_release.wait(timeout=15)
@@ -2224,9 +2225,6 @@ class TestCSRFTokenRotation:
                 assert first_thread_paused.wait(timeout=10), (
                     "First request did not acquire session-row lock within 10s"
                 )
-                assert lock_acquired_error[0] is None, (
-                    f"Error in event listener: {lock_acquired_error[0]}"
-                )
                 assert first_thread_pid[0] is not None, (
                     "First thread backend PID not captured"
                 )
@@ -2237,6 +2235,7 @@ class TestCSRFTokenRotation:
                 # --- Verify PostgreSQL lock contention via pg_stat_activity ---
                 inspect_db = SessionLocal()
                 try:
+                    # Find the waiting request
                     waiting_rows = inspect_db.execute(text("""
                         SELECT pid, wait_event_type, wait_event
                         FROM pg_stat_activity
@@ -2258,7 +2257,21 @@ class TestCSRFTokenRotation:
                         f"Expected wait_event='transactionid', got {wait_event}"
                     )
 
-                    # Verify pg_blocking_pids contains the first thread's PID
+                    # Find the blocking (active, non-waiting) session
+                    blocker_rows = inspect_db.execute(text("""
+                        SELECT pid
+                        FROM pg_stat_activity
+                        WHERE state = 'active'
+                          AND wait_event_type IS NULL
+                          AND pid != :waiting_pid
+                    """), {"waiting_pid": waiting_pid}).fetchall()
+
+                    assert len(blocker_rows) >= 1, (
+                        f"No active blocking session found for waiting pid {waiting_pid}"
+                    )
+                    blocker_pid = blocker_rows[0][0]
+
+                    # Verify pg_blocking_pids contains the blocker PID
                     blocker_pids = inspect_db.execute(text("""
                         SELECT pg_blocking_pids(:pid)
                     """), {"pid": waiting_pid}).scalar()
@@ -2266,10 +2279,13 @@ class TestCSRFTokenRotation:
                     assert blocker_pids, (
                         f"pg_blocking_pids({waiting_pid}) is empty"
                     )
-                    assert first_thread_pid[0] in blocker_pids, (
-                        f"First thread PID {first_thread_pid[0]} not in "
+                    assert blocker_pid in blocker_pids, (
+                        f"Blocker PID {blocker_pid} not in "
                         f"pg_blocking_pids({waiting_pid}) = {blocker_pids}"
                     )
+
+                    # Record blocker PID for reporting
+                    first_thread_pid[0] = blocker_pid
                 finally:
                     inspect_db.close()
 

@@ -193,8 +193,8 @@ class TestNormalizationService:
         """Lowercase transform converts value to lowercase."""
         mapping_data = {
             "fields": {
-                "event_type_name": "data.event_type",
-                "severity_name": "data.severity",
+                "event_type_name": "event_type",
+                "severity_name": "severity",
             },
             "transforms": {
                 "severity_name": {"type": "lowercase"},
@@ -219,8 +219,8 @@ class TestNormalizationService:
         """Int transform converts value to integer."""
         mapping_data = {
             "fields": {
-                "event_type_name": "data.event_type",
-                "category_uid": "data.category_id",
+                "event_type_name": "event_type",
+                "category_uid": "category_id",
             },
             "transforms": {
                 "category_uid": {"type": "int"},
@@ -246,8 +246,8 @@ class TestNormalizationService:
         """Map transform looks up value in mapping dict."""
         mapping_data = {
             "fields": {
-                "event_type_name": "data.event_type",
-                "severity_name": "data.severity",
+                "event_type_name": "event_type",
+                "severity_name": "severity",
             },
             "transforms": {
                 "severity_name": {"type": "map", "mapping": {"low": "Low", "high": "High"}},

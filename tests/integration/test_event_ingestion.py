@@ -26,7 +26,6 @@ def _make_user_and_session(db_session, username_suffix: str | None = None):
         create_session,
         hash_password,
     )
-    from tacticfoundry.db.models import Role
 
     if username_suffix is None:
         username_suffix = str(uuid4())[:8]
@@ -52,18 +51,6 @@ def _make_user_and_session(db_session, username_suffix: str | None = None):
 
     db_session.add(
         UserOrganization(user_id=user.id, organization_id=org.id)
-    )
-    db_session.commit()
-
-    # Look up an existing role instead of using hardcoded integer ID
-    role = db_session.query(Role).filter(Role.name == "soc_l1_analyst").first()
-    if role is None:
-        role = Role(name="soc_l1_analyst", description="SOC L1 Analyst", is_system=True)
-        db_session.add(role)
-        db_session.commit()
-
-    db_session.add(
-        UserRole(user_id=user.id, role_id=role.id, organization_id=org.id)
     )
     db_session.commit()
 

@@ -2,6 +2,7 @@
 
 from tacticfoundry.db.models.audit_event import AuditEvent  # noqa: F401
 from tacticfoundry.db.models.base import TimestampMixin, UUIDMixin, utc_now  # noqa: F401
+from tacticfoundry.db.models.event import Event, EventMapping, Outbox  # noqa: F401
 from tacticfoundry.db.models.login_attempt import LoginAttempt  # noqa: F401
 from tacticfoundry.db.models.organization import Organization  # noqa: F401
 from tacticfoundry.db.models.permission import Permission  # noqa: F401
@@ -14,8 +15,11 @@ from tacticfoundry.db.models.user_role import UserRole  # noqa: F401
 
 __all__ = [
     "AuditEvent",
+    "Event",
+    "EventMapping",
     "LoginAttempt",
     "Organization",
+    "Outbox",
     "Permission",
     "Role",
     "RolePermission",

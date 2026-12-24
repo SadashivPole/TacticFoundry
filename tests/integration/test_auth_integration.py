@@ -2121,10 +2121,11 @@ class TestCSRFTokenRotation:
 
         A threading.Barrier synchronizes both requests to start simultaneously.
         An after_cursor_execute listener detects the production session-row
-        SELECT ... FOR UPDATE. The first request to execute it (holder) is
-        paused, keeping its transaction and row lock open. The second request
-        (waiter) reaches its own SELECT ... FOR UPDATE and blocks naturally
-        on PostgreSQL's transactionid lock.
+        SELECT ... FOR UPDATE and identifies the holder's backend PID. A
+        before_commit event pauses the holder after it acquires the row lock,
+        keeping its transaction open. The second request (waiter) reaches its
+        own SELECT ... FOR UPDATE and blocks naturally on PostgreSQL's
+        transactionid lock.
 
         pg_stat_activity is polled using the exact waiting backend PID to
         verify:
@@ -2141,6 +2142,7 @@ class TestCSRFTokenRotation:
         from concurrent.futures import ThreadPoolExecutor
         from fastapi.testclient import TestClient
         from sqlalchemy import event, text
+        from sqlalchemy.orm import Session
 
         from tacticfoundry.api.app import app
         from tacticfoundry.api.deps import get_db
@@ -2178,15 +2180,19 @@ class TestCSRFTokenRotation:
             if label == 'holder':
                 holder_pid[0] = pid
                 holder_select_stmt[0] = statement
+
+        # --- before_commit listener ---
+        def before_commit(session):
+            """Pause the holder after it acquires the row lock, before commit."""
+            label = getattr(_request_ctx, 'label', None)
+            if label == 'holder':
                 holder_acquired_event.set()
                 # Pause the holder, keeping the transaction/row lock open
                 holder_release_event.wait(timeout=15)
 
-        # --- Force new connections so the listener applies ---
-        engine.pool.dispose()
-
-        # --- Register listener on the engine ---
+        # --- Register listeners ---
         event.listen(engine, 'after_cursor_execute', after_cursor_execute)
+        event.listen(Session, 'before_commit', before_commit)
 
         # --- Save previous dependency override ---
         previous_override = app.dependency_overrides.get(get_db)
@@ -2337,9 +2343,13 @@ class TestCSRFTokenRotation:
                 app.dependency_overrides[get_db] = previous_override
             else:
                 app.dependency_overrides.pop(get_db, None)
-            # Remove SQLAlchemy event listener
+            # Remove SQLAlchemy event listeners
             try:
                 event.remove(engine, 'after_cursor_execute', after_cursor_execute)
+            except Exception:
+                pass
+            try:
+                event.remove(Session, 'before_commit', before_commit)
             except Exception:
                 pass
 

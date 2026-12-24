@@ -141,3 +141,13 @@ class NormalizationResponse(BaseModel):
     normalized: int = Field(description="Number of events normalized")
     failed: int = Field(description="Number of events that failed normalization")
     skipped: int = Field(description="Number of events skipped (no mapping)")
+
+
+class OutboxPublishResponse(BaseModel):
+    """Response for outbox publishing."""
+
+    status: str
+    published: int = Field(description="Number of entries published")
+    failed: int = Field(description="Number of entries that failed publishing")
+    retried: int = Field(description="Number of entries scheduled for retry")
+    dead_lettered: int = Field(description="Number of entries dead-lettered")

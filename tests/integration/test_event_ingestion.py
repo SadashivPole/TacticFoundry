@@ -601,3 +601,264 @@ class TestEventNormalization:
 
         composite_token = f"{session.selector}:dummysecret"
         return composite_token, session.id
+
+
+@pytest.mark.integration
+class TestOutboxConsumer:
+    """Tests for the durable outbox consumer / publisher."""
+
+    def test_publish_outbox_entries(self, db_session):
+        """POST /api/v1/events/outbox/publish publishes pending entries."""
+        composite_token, _ = self._make_user_and_session(db_session, "o1")
+
+        client = TestClient(app)
+        try:
+            # Ingest an event to get an event_id
+            ingest_resp = client.post(
+                "/api/v1/events",
+                headers={
+                    "Cookie": f"{settings.session_cookie_name}={composite_token}",
+                    "Origin": "http://localhost:3000",
+                },
+                json={
+                    "source": "outbox_test",
+                    "data": {"msg": "publish me"},
+                },
+            )
+            assert ingest_resp.status_code == 202
+            event_id = ingest_resp.json()["event_id"]
+
+            # Manually insert an outbox entry (bypassing the API since
+            # there's no endpoint to create outbox entries directly yet)
+            from tacticfoundry.db.models import Outbox
+            outbox_entry = Outbox(
+                event_id=event_id,
+                destination="splunk",
+                payload={"event_id": str(event_id), "msg": "publish me"},
+                status="pending",
+            )
+            db_session.add(outbox_entry)
+            db_session.commit()
+
+            # Publish outbox entries
+            publish_resp = client.post(
+                "/api/v1/events/outbox/publish",
+                headers={
+                    "Cookie": f"{settings.session_cookie_name}={composite_token}",
+                    "Origin": "http://localhost:3000",
+                },
+                json={"limit": 100},
+            )
+            assert publish_resp.status_code == 200, f"Publish failed: {publish_resp.text}"
+            body = publish_resp.json()
+            assert body["status"] == "completed"
+            assert body["published"] == 1
+            assert body["failed"] == 0
+            assert body["retried"] == 0
+            assert body["dead_lettered"] == 0
+
+            # Verify entry was marked as published
+            db_session.expire_all()
+            entries = (
+                db_session.query(Outbox)
+                .filter(Outbox.destination == "splunk")
+                .all()
+            )
+            assert len(entries) == 1
+            assert entries[0].status == "published"
+            assert entries[0].payload["_published_to"] == "splunk"
+        finally:
+            client.close()
+
+    def test_publish_retry_with_backoff(self, db_session):
+        """Failing destination is retried with exponential backoff."""
+        composite_token, _ = self._make_user_and_session(db_session, "o2")
+
+        client = TestClient(app)
+        try:
+            # Ingest an event
+            ingest_resp = client.post(
+                "/api/v1/events",
+                headers={
+                    "Cookie": f"{settings.session_cookie_name}={composite_token}",
+                    "Origin": "http://localhost:3000",
+                },
+                json={
+                    "source": "retry_test",
+                    "data": {"msg": "retry me"},
+                },
+            )
+            assert ingest_resp.status_code == 202
+            event_id = ingest_resp.json()["event_id"]
+
+            # Insert an outbox entry with a failing destination
+            from tacticfoundry.db.models import Outbox
+            outbox_entry = Outbox(
+                event_id=event_id,
+                destination="fail_always",
+                payload={"event_id": str(event_id)},
+                status="pending",
+                attempts=0,
+            )
+            db_session.add(outbox_entry)
+            db_session.commit()
+
+            # First publish attempt - should fail and retry
+            publish_resp = client.post(
+                "/api/v1/events/outbox/publish",
+                headers={
+                    "Cookie": f"{settings.session_cookie_name}={composite_token}",
+                    "Origin": "http://localhost:3000",
+                },
+                json={"limit": 100},
+            )
+            assert publish_resp.status_code == 200
+            body = publish_resp.json()
+            assert body["retried"] == 1
+            assert body["dead_lettered"] == 0
+
+            # Verify entry is marked as failed with next_retry_at set
+            db_session.expire_all()
+            entries = (
+                db_session.query(Outbox)
+                .filter(Outbox.destination == "fail_always")
+                .all()
+            )
+            assert len(entries) == 1
+            assert entries[0].status == "failed"
+            assert entries[0].attempts == 1
+            assert entries[0].next_retry_at is not None
+            assert entries[0].last_error is not None
+            assert "unreachable" in entries[0].last_error
+        finally:
+            client.close()
+
+    def test_publish_dead_letter_after_max_attempts(self, db_session):
+        """Entries are dead-lettered after MAX_ATTEMPTS failures."""
+        composite_token, _ = self._make_user_and_session(db_session, "o3")
+
+        client = TestClient(app)
+        try:
+            # Ingest an event
+            ingest_resp = client.post(
+                "/api/v1/events",
+                headers={
+                    "Cookie": f"{settings.session_cookie_name}={composite_token}",
+                    "Origin": "http://localhost:3000",
+                },
+                json={
+                    "source": "dead_letter_test",
+                    "data": {"msg": "dead letter me"},
+                },
+            )
+            assert ingest_resp.status_code == 202
+            event_id = ingest_resp.json()["event_id"]
+
+            # Insert an outbox entry already at max attempts - 1
+            from tacticfoundry.db.models import Outbox
+            outbox_entry = Outbox(
+                event_id=event_id,
+                destination="fail_always",
+                payload={"event_id": str(event_id)},
+                status="pending",
+                attempts=4,  # One more attempt will hit MAX_ATTEMPTS=5
+                next_retry_at=utc_now(),  # Due now
+            )
+            db_session.add(outbox_entry)
+            db_session.commit()
+
+            # Publish - should dead-letter
+            publish_resp = client.post(
+                "/api/v1/events/outbox/publish",
+                headers={
+                    "Cookie": f"{settings.session_cookie_name}={composite_token}",
+                    "Origin": "http://localhost:3000",
+                },
+                json={"limit": 100},
+            )
+            assert publish_resp.status_code == 200
+            body = publish_resp.json()
+            assert body["dead_lettered"] == 1
+            assert body["published"] == 0
+
+            # Verify entry is dead-lettered
+            db_session.expire_all()
+            entries = (
+                db_session.query(Outbox)
+                .filter(Outbox.destination == "fail_always")
+                .all()
+            )
+            assert len(entries) == 1
+            assert entries[0].status == "dead_letter"
+            assert entries[0].attempts == 5
+        finally:
+            client.close()
+
+    def test_publish_empty_outbox(self, db_session):
+        """Publishing with no pending entries returns zero counts."""
+        composite_token, _ = self._make_user_and_session(db_session, "o4")
+
+        client = TestClient(app)
+        try:
+            publish_resp = client.post(
+                "/api/v1/events/outbox/publish",
+                headers={
+                    "Cookie": f"{settings.session_cookie_name}={composite_token}",
+                    "Origin": "http://localhost:3000",
+                },
+                json={"limit": 100},
+            )
+            assert publish_resp.status_code == 200
+            body = publish_resp.json()
+            assert body["published"] == 0
+            assert body["failed"] == 0
+            assert body["retried"] == 0
+            assert body["dead_lettered"] == 0
+        finally:
+            client.close()
+
+    def test_publish_requires_auth(self, db_session):
+        """POST /api/v1/events/outbox/publish requires authentication."""
+        client = TestClient(app)
+        try:
+            resp = client.post(
+                "/api/v1/events/outbox/publish",
+                headers={"Origin": "http://localhost:3000"},
+                json={"limit": 100},
+            )
+            assert resp.status_code == 401
+        finally:
+            client.close()
+
+    def test_outbox_publisher_service_direct(self, db_session):
+        """Test OutboxPublisher service directly without API."""
+        from tacticfoundry.ingest.outbox_consumer import OutboxPublisher
+
+        # Insert a pending outbox entry directly
+        from tacticfoundry.db.models import Outbox
+        entry = Outbox(
+            event_id=uuid4(),
+            destination="test_dest",
+            payload={"msg": "direct test"},
+            status="pending",
+        )
+        db_session.add(entry)
+        db_session.commit()
+
+        publisher = OutboxPublisher(db_session)
+        counts = publisher.publish_due(limit=100)
+
+        assert counts["published"] == 1
+        assert counts["failed"] == 0
+        assert counts["retried"] == 0
+        assert counts["dead_lettered"] == 0
+
+        # Verify entry was published
+        db_session.expire_all()
+        entries = (
+            db_session.query(Outbox)
+            .filter(Outbox.destination == "test_dest")
+            .all()
+        )
+        assert len(entries) == 1
+        assert entries[0].status == "published"

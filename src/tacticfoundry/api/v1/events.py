@@ -33,12 +33,14 @@ from tacticfoundry.api.v1.event_schemas import (
     EventMappingResponse,
     EventResponse,
     NormalizationResponse,
+    OutboxPublishResponse,
     OutboxResponse,
 )
 from tacticfoundry.auth.dependencies import CurrentUser
 from tacticfoundry.db.models import Event, EventMapping, Outbox
 from tacticfoundry.db.models.base import utc_now
 from tacticfoundry.ingest.normalizer import NormalizationService
+from tacticfoundry.ingest.outbox_consumer import OutboxPublisher
 
 router = APIRouter(prefix="/events", tags=["events"])
 
@@ -141,6 +143,34 @@ def normalize_pending_events(
         normalized=counts["normalized"],
         failed=counts["failed"],
         skipped=counts["skipped"],
+    )
+
+
+@router.post(
+    "/outbox/publish",
+    status_code=status.HTTP_200_OK,
+    response_model=OutboxPublishResponse,
+)
+def publish_outbox(
+    db: DBSession,
+    current_user: CurrentUser,
+    limit: int = 100,
+):
+    """Publish due outbox entries to their destinations.
+
+    Processes pending outbox entries whose next_retry_at has passed.
+    Implements exponential backoff retry logic with dead-lettering
+    after MAX_ATTEMPTS failures.
+    """
+    publisher = OutboxPublisher(db)
+    counts = publisher.publish_due(limit=limit)
+
+    return OutboxPublishResponse(
+        status="completed",
+        published=counts["published"],
+        failed=counts["failed"],
+        retried=counts["retried"],
+        dead_lettered=counts["dead_lettered"],
     )
 
 

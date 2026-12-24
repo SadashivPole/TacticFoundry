@@ -845,12 +845,20 @@ class TestOutboxConsumer:
         """Test OutboxPublisher service directly without API."""
         from tacticfoundry.ingest.outbox_consumer import OutboxPublisher
 
-        # Insert a pending outbox entry directly
-        from tacticfoundry.db.models import Outbox
+        # Insert an event first, then an outbox entry referencing it
+        from tacticfoundry.db.models import Event, Outbox
+        event = Event(
+            source="test_direct",
+            data={"msg": "direct test"},
+            normalization_status="pending",
+        )
+        db_session.add(event)
+        db_session.commit()
+
         entry = Outbox(
-            event_id=uuid4(),
+            event_id=event.id,
             destination="test_dest",
-            payload={"msg": "direct test"},
+            payload={"event_id": str(event.id), "msg": "direct test"},
             status="pending",
         )
         db_session.add(entry)

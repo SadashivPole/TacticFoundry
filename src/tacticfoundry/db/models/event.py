@@ -21,7 +21,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
-from tacticfoundry.db.models.base import Base, TimestampMixin, utc_now
+from tacticfoundry.db.models.base import Base, TimestampMixin, UUIDMixin, utc_now
 
 
 class Event(Base, TimestampMixin, UUIDMixin):

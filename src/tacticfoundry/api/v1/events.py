@@ -32,11 +32,13 @@ from tacticfoundry.api.v1.event_schemas import (
     EventMappingRequest,
     EventMappingResponse,
     EventResponse,
+    NormalizationResponse,
     OutboxResponse,
 )
 from tacticfoundry.auth.dependencies import CurrentUser
 from tacticfoundry.db.models import Event, EventMapping, Outbox
 from tacticfoundry.db.models.base import utc_now
+from tacticfoundry.ingest.normalizer import NormalizationService
 
 router = APIRouter(prefix="/events", tags=["events"])
 
@@ -112,6 +114,33 @@ def ingest_events_batch(
         accepted=len(event_ids),
         rejected=0,
         event_ids=event_ids,
+    )
+
+
+@router.post(
+    "/normalize",
+    status_code=status.HTTP_200_OK,
+    response_model=NormalizationResponse,
+)
+def normalize_pending_events(
+    db: DBSession,
+    current_user: CurrentUser,
+    limit: int = 100,
+):
+    """Normalize all pending events using registered source mappings.
+
+    Applies field mappings and MITRE ATT&CK enrichment to events with
+    normalization_status='pending'. Returns counts of normalized, failed,
+    and skipped events.
+    """
+    service = NormalizationService(db)
+    counts = service.normalize_pending_events(limit=limit)
+
+    return NormalizationResponse(
+        status="completed",
+        normalized=counts["normalized"],
+        failed=counts["failed"],
+        skipped=counts["skipped"],
     )
 
 

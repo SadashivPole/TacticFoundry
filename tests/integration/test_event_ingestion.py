@@ -359,3 +359,245 @@ class TestEventIngestion:
             assert resp.status_code == 401
         finally:
             client.close()
+
+
+@pytest.mark.integration
+class TestEventNormalization:
+    """Tests for event normalization endpoints and service."""
+
+    def test_normalize_pending_events_with_mapping(self, db_session):
+        """POST /api/v1/events/normalize normalizes pending events."""
+        composite_token, _ = self._make_user_and_session(db_session, "n1")
+
+        client = TestClient(app)
+        try:
+            # Ingest an event without normalizing
+            resp = client.post(
+                "/api/v1/events",
+                headers={
+                    "Cookie": f"{settings.session_cookie_name}={composite_token}",
+                    "Origin": "http://localhost:3000",
+                },
+                json={
+                    "source": "test_scanner",
+                    "source_event_id": "norm_001",
+                    "data": {
+                        "event_type_name": "Process Activity",
+                        "severity_name": "Medium",
+                        "message": "test process",
+                    },
+                },
+            )
+            assert resp.status_code == 202
+
+            # Create a mapping for the source
+            map_resp = client.post(
+                "/api/v1/events/mappings",
+                headers={
+                    "Cookie": f"{settings.session_cookie_name}={composite_token}",
+                    "Origin": "http://localhost:3000",
+                },
+                json={
+                    "source": "test_scanner",
+                    "source_version": "1.0",
+                    "mapping_data": {
+                        "fields": {
+                            "event_type_name": "data.event_type_name",
+                            "severity_name": "data.severity_name",
+                        }
+                    },
+                    "is_active": True,
+                },
+            )
+            assert map_resp.status_code == 201
+
+            # Trigger normalization
+            norm_resp = client.post(
+                "/api/v1/events/normalize",
+                headers={
+                    "Cookie": f"{settings.session_cookie_name}={composite_token}",
+                    "Origin": "http://localhost:3000",
+                },
+                json={"limit": 100},
+            )
+            assert norm_resp.status_code == 200, f"Normalize failed: {norm_resp.text}"
+            body = norm_resp.json()
+            assert body["status"] == "completed"
+            assert body["normalized"] == 1
+            assert body["failed"] == 0
+            assert body["skipped"] == 0
+
+            # Verify the event was normalized
+            db_session.expire_all()
+            events = (
+                db_session.query(Event)
+                .filter(Event.source == "test_scanner")
+                .all()
+            )
+            assert len(events) == 1
+            assert events[0].normalization_status == "normalized"
+            assert events[0].normalized_data is not None
+            assert events[0].normalized_data["event_type_name"] == "Process Activity"
+            assert events[0].normalized_data["severity_name"] == "Medium"
+            assert "mitre_attack" in events[0].normalized_data
+            assert events[0].normalized_data["mitre_attack"]["tactic"] == "Execution"
+        finally:
+            client.close()
+
+    def test_normalize_no_mapping_skips(self, db_session):
+        """Events with no mapping are skipped, not failed."""
+        composite_token, _ = self._make_user_and_session(db_session, "n2")
+
+        client = TestClient(app)
+        try:
+            # Ingest an event from an unmapped source
+            resp = client.post(
+                "/api/v1/events",
+                headers={
+                    "Cookie": f"{settings.session_cookie_name}={composite_token}",
+                    "Origin": "http://localhost:3000",
+                },
+                json={
+                    "source": "unmapped_source",
+                    "data": {"foo": "bar"},
+                },
+            )
+            assert resp.status_code == 202
+
+            # Trigger normalization - should skip since no mapping exists
+            norm_resp = client.post(
+                "/api/v1/events/normalize",
+                headers={
+                    "Cookie": f"{settings.session_cookie_name}={composite_token}",
+                    "Origin": "http://localhost:3000",
+                },
+                json={"limit": 100},
+            )
+            assert norm_resp.status_code == 200
+            body = norm_resp.json()
+            assert body["normalized"] == 0
+            assert body["failed"] == 0
+            assert body["skipped"] == 1
+
+            # Verify event was marked as skipped
+            db_session.expire_all()
+            events = (
+                db_session.query(Event)
+                .filter(Event.source == "unmapped_source")
+                .all()
+            )
+            assert len(events) == 1
+            assert events[0].normalization_status == "skipped"
+        finally:
+            client.close()
+
+    def test_normalize_empty_pending(self, db_session):
+        """Normalizing with no pending events returns zero counts."""
+        composite_token, _ = self._make_user_and_session(db_session, "n3")
+
+        client = TestClient(app)
+        try:
+            norm_resp = client.post(
+                "/api/v1/events/normalize",
+                headers={
+                    "Cookie": f"{settings.session_cookie_name}={composite_token}",
+                    "Origin": "http://localhost:3000",
+                },
+                json={"limit": 100},
+            )
+            assert norm_resp.status_code == 200
+            body = norm_resp.json()
+            assert body["normalized"] == 0
+            assert body["failed"] == 0
+            assert body["skipped"] == 0
+        finally:
+            client.close()
+
+    def test_normalize_requires_auth(self, db_session):
+        """POST /api/v1/events/normalize requires authentication."""
+        client = TestClient(app)
+        try:
+            resp = client.post(
+                "/api/v1/events/normalize",
+                headers={"Origin": "http://localhost:3000"},
+                json={"limit": 100},
+            )
+            assert resp.status_code == 401
+        finally:
+            client.close()
+
+    def test_mitre_enrichment_unknown_type(self):
+        """MITRE enrichment returns empty tactic for unknown event types."""
+        from tacticfoundry.ingest.mitre import MitreAttackMapping
+
+        result = MitreAttackMapping.enrich("Unknown Event Type", 999)
+        assert result["tactic"] is None
+        assert result["tactic_id"] is None
+        assert result["techniques"] == []
+
+    def test_mitre_enrichment_known_type(self):
+        """MITRE enrichment returns correct tactic for known event types."""
+        from tacticfoundry.ingest.mitre import MitreAttackMapping
+
+        result = MitreAttackMapping.enrich("Process Activity", None)
+        assert result["tactic"] == "Execution"
+        assert result["tactic_id"] == "TA0002"
+        assert len(result["techniques"]) == 1
+        assert result["techniques"][0]["technique_id"] == "T1059"
+
+    def test_mitre_enrichment_category_fallback(self):
+        """MITRE enrichment falls back to category_uid mapping."""
+        from tacticfoundry.ingest.mitre import MitreAttackMapping
+
+        result = MitreAttackMapping.enrich(None, 5)
+        assert result["tactic"] == "Defense Evasion"
+        assert result["tactic_id"] == "TA0005"
+
+    def _make_user_and_session(self, db_session, username_suffix: str = "e"):
+        """Create org + user + session, return (composite_token, session_id)."""
+        from tacticfoundry.auth.service import hash_password
+
+        org = (
+            db_session.query(Organization)
+            .filter(Organization.name == "default")
+            .first()
+        )
+        if org is None:
+            org = Organization(name="default", display_name="Default Org")
+            db_session.add(org)
+            db_session.commit()
+
+        user = User(
+            username=f"evtuser{username_suffix}",
+            email=f"evtuser{username_suffix}@example.com",
+            password_hash=hash_password("Pass1234"),
+            is_active=True,
+        )
+        db_session.add(user)
+        db_session.commit()
+
+        db_session.add(
+            UserOrganization(user_id=user.id, organization_id=org.id)
+        )
+        db_session.commit()
+
+        db_session.add(
+            UserRole(user_id=user.id, role_id=1, organization_id=org.id)
+        )
+        db_session.commit()
+
+        # Create a session
+        session = DBSession(
+            user_id=user.id,
+            selector=f"evt_sel_{username_suffix}",
+            secret_digest="x" * 64,
+            expires_at=utc_now(),
+            is_revoked=False,
+            token_version=1,
+        )
+        db_session.add(session)
+        db_session.commit()
+        db_session.refresh(session)
+
+        composite_token = f"{session.selector}:dummysecret"
+        return composite_token, session.id

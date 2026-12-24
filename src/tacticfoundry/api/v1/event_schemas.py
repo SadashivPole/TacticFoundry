@@ -132,3 +132,12 @@ class OutboxResponse(BaseModel):
     next_retry_at: datetime | None
     created_at: datetime
     updated_at: datetime
+
+
+class NormalizationResponse(BaseModel):
+    """Response for event normalization."""
+
+    status: str
+    normalized: int = Field(description="Number of events normalized")
+    failed: int = Field(description="Number of events that failed normalization")
+    skipped: int = Field(description="Number of events skipped (no mapping)")

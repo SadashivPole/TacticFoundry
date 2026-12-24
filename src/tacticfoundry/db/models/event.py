@@ -14,9 +14,9 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Integer,
+    Index,
     String,
     Text,
-    index,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -86,8 +86,8 @@ class Event(Base, TimestampMixin):
     ingested_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     __table_args__ = (
-        index("ix_events_source_event_time", "source", "event_time"),
-        index("ix_events_normalization_status", "normalization_status"),
+        Index("ix_events_source_event_time", "source", "event_time"),
+        Index("ix_events_normalization_status", "normalization_status"),
     )
 
 
@@ -107,7 +107,7 @@ class EventMapping(Base, TimestampMixin):
     is_active: Mapped[bool] = mapped_column(nullable=False, default=True)
 
     __table_args__ = (
-        index("ix_event_mappings_source_active", "source", "is_active"),
+        Index("ix_event_mappings_source_active", "source", "is_active"),
     )
 
 
@@ -139,5 +139,5 @@ class Outbox(Base, TimestampMixin):
     )
 
     __table_args__ = (
-        index("ix_outbox_status_next_retry", "status", "next_retry_at"),
+        Index("ix_outbox_status_next_retry", "status", "next_retry_at"),
     )

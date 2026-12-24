@@ -2168,8 +2168,6 @@ class TestCSRFTokenRotation:
             stmt_upper = statement.upper()
             if 'FOR UPDATE' not in stmt_upper:
                 return
-            if 'session' not in statement.lower():
-                return
 
             label = getattr(_request_ctx, 'label', None)
             pid = getattr(_request_ctx, 'pid', None)
@@ -2183,6 +2181,9 @@ class TestCSRFTokenRotation:
                 holder_acquired_event.set()
                 # Pause the holder, keeping the transaction/row lock open
                 holder_release_event.wait(timeout=15)
+
+        # --- Force new connections so the listener applies ---
+        engine.pool.dispose()
 
         # --- Register listener on the engine ---
         event.listen(engine, 'after_cursor_execute', after_cursor_execute)

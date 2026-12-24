@@ -19,8 +19,13 @@ from tacticfoundry.db.models.base import utc_now
 
 
 def _make_user_and_session(db_session, username_suffix: str | None = None):
-    """Create org + user + session, return (composite_token, session_id)."""
-    from tacticfoundry.auth.service import create_session, hash_password
+    """Create org + user + session + CSRF token, return
+    (composite_token, csrf_raw, session_id)."""
+    from tacticfoundry.auth.service import (
+        create_csrf_token,
+        create_session,
+        hash_password,
+    )
     from tacticfoundry.db.models import Role
 
     if username_suffix is None:
@@ -70,7 +75,8 @@ def _make_user_and_session(db_session, username_suffix: str | None = None):
         .filter(DBSession.selector == selector)
         .first()
     )
-    return composite_token, db_session_obj.id
+    csrf_raw = create_csrf_token(db_session, db_session_obj)
+    return composite_token, csrf_raw, db_session_obj.id
 
 
 @pytest.mark.integration
@@ -79,7 +85,7 @@ class TestEventIngestion:
 
     def test_ingest_single_event(self, db_session):
         """POST /api/v1/events ingests a single event."""
-        composite_token, session_id = _make_user_and_session(db_session)
+        composite_token, csrf_raw, session_id = _make_user_and_session(db_session)
 
         client = TestClient(app)
         try:
@@ -88,6 +94,7 @@ class TestEventIngestion:
                 headers={
                     "Cookie": f"{settings.session_cookie_name}={composite_token}",
                     "Origin": "http://localhost:3000",
+                    "X-CSRF-Token": csrf_raw,
                 },
                 json={
                     "source": "test_scanner",
@@ -121,7 +128,7 @@ class TestEventIngestion:
 
     def test_ingest_batch_events(self, db_session):
         """POST /api/v1/events/batch ingests multiple events."""
-        composite_token, _ = _make_user_and_session(db_session)
+        composite_token, csrf_raw, _ = _make_user_and_session(db_session)
 
         client = TestClient(app)
         try:
@@ -130,6 +137,7 @@ class TestEventIngestion:
                 headers={
                     "Cookie": f"{settings.session_cookie_name}={composite_token}",
                     "Origin": "http://localhost:3000",
+                    "X-CSRF-Token": csrf_raw,
                 },
                 json={
                     "events": [
@@ -166,7 +174,7 @@ class TestEventIngestion:
 
     def test_get_event_by_id(self, db_session):
         """GET /api/v1/events/{event_id} returns a single event."""
-        composite_token, _ = _make_user_and_session(db_session)
+        composite_token, csrf_raw, _ = _make_user_and_session(db_session)
 
         client = TestClient(app)
         try:
@@ -176,6 +184,7 @@ class TestEventIngestion:
                 headers={
                     "Cookie": f"{settings.session_cookie_name}={composite_token}",
                     "Origin": "http://localhost:3000",
+                    "X-CSRF-Token": csrf_raw,
                 },
                 json={
                     "source": "get_test",
@@ -203,7 +212,7 @@ class TestEventIngestion:
 
     def test_get_nonexistent_event(self, db_session):
         """GET /api/v1/events/{event_id} returns 404 for missing event."""
-        composite_token, _ = _make_user_and_session(db_session)
+        composite_token, csrf_raw, _ = _make_user_and_session(db_session)
 
         client = TestClient(app)
         try:
@@ -220,7 +229,7 @@ class TestEventIngestion:
 
     def test_list_events_with_filter(self, db_session):
         """GET /api/v1/events lists events with source filtering."""
-        composite_token, _ = _make_user_and_session(db_session)
+        composite_token, csrf_raw, _ = _make_user_and_session(db_session)
 
         client = TestClient(app)
         try:
@@ -264,7 +273,7 @@ class TestEventIngestion:
 
     def test_create_event_mapping(self, db_session):
         """POST /api/v1/events/mappings creates a normalization mapping."""
-        composite_token, _ = _make_user_and_session(db_session)
+        composite_token, csrf_raw, _ = _make_user_and_session(db_session)
 
         client = TestClient(app)
         try:
@@ -273,6 +282,7 @@ class TestEventIngestion:
                 headers={
                     "Cookie": f"{settings.session_cookie_name}={composite_token}",
                     "Origin": "http://localhost:3000",
+                    "X-CSRF-Token": csrf_raw,
                 },
                 json={
                     "source": "qualys",
@@ -305,7 +315,7 @@ class TestEventIngestion:
 
     def test_list_outbox(self, db_session):
         """GET /api/v1/events/outbox lists outbox entries."""
-        composite_token, session_id = _make_user_and_session(db_session)
+        composite_token, csrf_raw, session_id = _make_user_and_session(db_session)
 
         client = TestClient(app)
         try:
@@ -315,6 +325,7 @@ class TestEventIngestion:
                 headers={
                     "Cookie": f"{settings.session_cookie_name}={composite_token}",
                     "Origin": "http://localhost:3000",
+                    "X-CSRF-Token": csrf_raw,
                 },
                 json={
                     "source": "outbox_test",
@@ -372,7 +383,7 @@ class TestEventNormalization:
 
     def test_normalize_pending_events_with_mapping(self, db_session):
         """POST /api/v1/events/normalize normalizes pending events."""
-        composite_token, _ = self._make_user_and_session(db_session, "n1")
+        composite_token, csrf_raw, _ = self._make_user_and_session(db_session, "n1")
 
         client = TestClient(app)
         try:
@@ -382,6 +393,7 @@ class TestEventNormalization:
                 headers={
                     "Cookie": f"{settings.session_cookie_name}={composite_token}",
                     "Origin": "http://localhost:3000",
+                    "X-CSRF-Token": csrf_raw,
                 },
                 json={
                     "source": "test_scanner",
@@ -401,6 +413,7 @@ class TestEventNormalization:
                 headers={
                     "Cookie": f"{settings.session_cookie_name}={composite_token}",
                     "Origin": "http://localhost:3000",
+                    "X-CSRF-Token": csrf_raw,
                 },
                 json={
                     "source": "test_scanner",
@@ -422,6 +435,7 @@ class TestEventNormalization:
                 headers={
                     "Cookie": f"{settings.session_cookie_name}={composite_token}",
                     "Origin": "http://localhost:3000",
+                    "X-CSRF-Token": csrf_raw,
                 },
                 json={"limit": 100},
             )
@@ -451,7 +465,7 @@ class TestEventNormalization:
 
     def test_normalize_no_mapping_skips(self, db_session):
         """Events with no mapping are skipped, not failed."""
-        composite_token, _ = self._make_user_and_session(db_session, "n2")
+        composite_token, csrf_raw, _ = self._make_user_and_session(db_session, "n2")
 
         client = TestClient(app)
         try:
@@ -461,6 +475,7 @@ class TestEventNormalization:
                 headers={
                     "Cookie": f"{settings.session_cookie_name}={composite_token}",
                     "Origin": "http://localhost:3000",
+                    "X-CSRF-Token": csrf_raw,
                 },
                 json={
                     "source": "unmapped_source",
@@ -475,6 +490,7 @@ class TestEventNormalization:
                 headers={
                     "Cookie": f"{settings.session_cookie_name}={composite_token}",
                     "Origin": "http://localhost:3000",
+                    "X-CSRF-Token": csrf_raw,
                 },
                 json={"limit": 100},
             )
@@ -498,7 +514,7 @@ class TestEventNormalization:
 
     def test_normalize_empty_pending(self, db_session):
         """Normalizing with no pending events returns zero counts."""
-        composite_token, _ = self._make_user_and_session(db_session, "n3")
+        composite_token, csrf_raw, _ = self._make_user_and_session(db_session, "n3")
 
         client = TestClient(app)
         try:
@@ -507,6 +523,7 @@ class TestEventNormalization:
                 headers={
                     "Cookie": f"{settings.session_cookie_name}={composite_token}",
                     "Origin": "http://localhost:3000",
+                    "X-CSRF-Token": csrf_raw,
                 },
                 json={"limit": 100},
             )
@@ -614,7 +631,7 @@ class TestOutboxConsumer:
 
     def test_publish_outbox_entries(self, db_session):
         """POST /api/v1/events/outbox/publish publishes pending entries."""
-        composite_token, _ = self._make_user_and_session(db_session, "o1")
+        composite_token, csrf_raw, _ = self._make_user_and_session(db_session, "o1")
 
         client = TestClient(app)
         try:
@@ -624,6 +641,7 @@ class TestOutboxConsumer:
                 headers={
                     "Cookie": f"{settings.session_cookie_name}={composite_token}",
                     "Origin": "http://localhost:3000",
+                    "X-CSRF-Token": csrf_raw,
                 },
                 json={
                     "source": "outbox_test",
@@ -651,6 +669,7 @@ class TestOutboxConsumer:
                 headers={
                     "Cookie": f"{settings.session_cookie_name}={composite_token}",
                     "Origin": "http://localhost:3000",
+                    "X-CSRF-Token": csrf_raw,
                 },
                 json={"limit": 100},
             )
@@ -677,7 +696,7 @@ class TestOutboxConsumer:
 
     def test_publish_retry_with_backoff(self, db_session):
         """Failing destination is retried with exponential backoff."""
-        composite_token, _ = self._make_user_and_session(db_session, "o2")
+        composite_token, csrf_raw, _ = self._make_user_and_session(db_session, "o2")
 
         client = TestClient(app)
         try:
@@ -687,6 +706,7 @@ class TestOutboxConsumer:
                 headers={
                     "Cookie": f"{settings.session_cookie_name}={composite_token}",
                     "Origin": "http://localhost:3000",
+                    "X-CSRF-Token": csrf_raw,
                 },
                 json={
                     "source": "retry_test",
@@ -714,6 +734,7 @@ class TestOutboxConsumer:
                 headers={
                     "Cookie": f"{settings.session_cookie_name}={composite_token}",
                     "Origin": "http://localhost:3000",
+                    "X-CSRF-Token": csrf_raw,
                 },
                 json={"limit": 100},
             )
@@ -740,7 +761,7 @@ class TestOutboxConsumer:
 
     def test_publish_dead_letter_after_max_attempts(self, db_session):
         """Entries are dead-lettered after MAX_ATTEMPTS failures."""
-        composite_token, _ = self._make_user_and_session(db_session, "o3")
+        composite_token, csrf_raw, _ = self._make_user_and_session(db_session, "o3")
 
         client = TestClient(app)
         try:
@@ -750,6 +771,7 @@ class TestOutboxConsumer:
                 headers={
                     "Cookie": f"{settings.session_cookie_name}={composite_token}",
                     "Origin": "http://localhost:3000",
+                    "X-CSRF-Token": csrf_raw,
                 },
                 json={
                     "source": "dead_letter_test",
@@ -778,6 +800,7 @@ class TestOutboxConsumer:
                 headers={
                     "Cookie": f"{settings.session_cookie_name}={composite_token}",
                     "Origin": "http://localhost:3000",
+                    "X-CSRF-Token": csrf_raw,
                 },
                 json={"limit": 100},
             )
@@ -801,7 +824,7 @@ class TestOutboxConsumer:
 
     def test_publish_empty_outbox(self, db_session):
         """Publishing with no pending entries returns zero counts."""
-        composite_token, _ = self._make_user_and_session(db_session, "o4")
+        composite_token, csrf_raw, _ = self._make_user_and_session(db_session, "o4")
 
         client = TestClient(app)
         try:
@@ -810,6 +833,7 @@ class TestOutboxConsumer:
                 headers={
                     "Cookie": f"{settings.session_cookie_name}={composite_token}",
                     "Origin": "http://localhost:3000",
+                    "X-CSRF-Token": csrf_raw,
                 },
                 json={"limit": 100},
             )

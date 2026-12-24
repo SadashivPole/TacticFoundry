@@ -2184,6 +2184,7 @@ class TestCSRFTokenRotation:
                         )
                         results["resp"] = resp
                         results["is_holder"] = is_holder
+                        return resp
                     finally:
                         db.execute(text("SELECT pg_advisory_unlock(12345)"))
                         db.close()
@@ -2202,6 +2203,7 @@ class TestCSRFTokenRotation:
                         )
                         results["resp"] = resp
                         results["is_holder"] = is_holder
+                        return resp
                     finally:
                         db.execute(text("SELECT pg_advisory_unlock(12345)"))
                         db.close()

@@ -452,7 +452,7 @@ class TestEventNormalization:
 
     def test_normalize_no_mapping_skips(self, db_session):
         """Events with no mapping are skipped, not failed."""
-        composite_token, _, _ = _make_user_and_session(db_session, "n2")
+        composite_token, csrf_raw, _ = _make_user_and_session(db_session, "n2")
 
         client = TestClient(app)
         try:
@@ -501,7 +501,7 @@ class TestEventNormalization:
 
     def test_normalize_empty_pending(self, db_session):
         """Normalizing with no pending events returns zero counts."""
-        composite_token, _, _ = _make_user_and_session(db_session, "n3")
+        composite_token, csrf_raw, _ = _make_user_and_session(db_session, "n3")
 
         client = TestClient(app)
         try:

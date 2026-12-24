@@ -18,9 +18,12 @@ from tacticfoundry.db.models import Event, EventMapping, Organization, Session a
 from tacticfoundry.db.models.base import utc_now
 
 
-def _make_user_and_session(db_session, username_suffix: str = "e"):
-    """Create org + user + session, return (composite_token, csrf_raw, session_id)."""
+def _make_user_and_session(db_session, username_suffix: str | None = None):
+    """Create org + user + session, return (composite_token, session_id)."""
     from tacticfoundry.auth.service import hash_password
+
+    if username_suffix is None:
+        username_suffix = str(uuid4())[:8]
 
     org = (
         db_session.query(Organization)
@@ -34,7 +37,7 @@ def _make_user_and_session(db_session, username_suffix: str = "e"):
 
     user = User(
         username=f"evtuser{username_suffix}",
-        email=f"evtuser{username_suffix}@example.com",
+        email=f"evtuser{username_suffix}@{uuid4().hex[:8]}.example.com",
         password_hash=hash_password("Pass1234"),
         is_active=True,
     )
@@ -46,8 +49,16 @@ def _make_user_and_session(db_session, username_suffix: str = "e"):
     )
     db_session.commit()
 
+    # Look up an existing role instead of using hardcoded integer ID
+    from tacticfoundry.db.models import Role
+    role = db_session.query(Role).filter(Role.name == "soc_l1_analyst").first()
+    if role is None:
+        role = Role(name="soc_l1_analyst", description="SOC L1 Analyst", is_system=True)
+        db_session.add(role)
+        db_session.commit()
+
     db_session.add(
-        UserRole(user_id=user.id, role_id=1, organization_id=org.id)
+        UserRole(user_id=user.id, role_id=role.id, organization_id=org.id)
     )
     db_session.commit()
 

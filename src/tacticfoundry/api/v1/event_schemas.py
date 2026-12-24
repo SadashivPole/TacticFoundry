@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, StringConstraints
 
 # --- Reusable constrained string types ---
 SourceStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
-ActorUsernameStr = Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=255)] = None
+ActorUsernameStr = Annotated[str | None, StringConstraints(strip_whitespace=True, max_length=255)]
 
 
 class EventIngestRequest(BaseModel):

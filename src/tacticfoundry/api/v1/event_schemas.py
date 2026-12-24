@@ -95,6 +95,8 @@ class EventResponse(BaseModel):
     ingested_by: str | None
     created_at: datetime
     updated_at: datetime
+    data: dict[str, Any] | None = None
+    normalized_data: dict[str, Any] | None = None
 
 
 class EventMappingRequest(BaseModel):
@@ -128,8 +130,8 @@ class OutboxResponse(BaseModel):
     destination: str
     status: str
     attempts: int
-    last_error: str | None
-    next_retry_at: datetime | None
+    last_error: str | None = None
+    next_retry_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 

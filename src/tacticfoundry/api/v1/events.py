@@ -354,4 +354,6 @@ def _event_to_response(event: Event) -> EventResponse:
         ingested_by=event.ingested_by,
         created_at=event.created_at,
         updated_at=event.updated_at,
+        data=event.data,
+        normalized_data=event.normalized_data,
     )

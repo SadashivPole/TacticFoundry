@@ -2196,6 +2196,22 @@ class TestCSRFTokenRotation:
         event.listen(engine, 'after_cursor_execute', after_cursor_execute)
         event.listen(Session, 'before_commit', before_commit)
 
+        # --- Middleware to pass request label via header (cross-thread) ---
+        _middleware_added = False
+
+        @app.middleware("http")
+        async def request_label_middleware(request, call_next):
+            label = request.headers.get("x-test-request-label")
+            if label:
+                _request_label.set(label)
+            try:
+                response = await call_next(request)
+            finally:
+                _request_label.set(None)
+            return response
+
+        _middleware_added = True
+
         # --- Save previous dependency override ---
         previous_override = app.dependency_overrides.get(get_db)
 
@@ -2235,7 +2251,6 @@ class TestCSRFTokenRotation:
             def do_rotation(is_holder):
                 """Send HTTP POST to the real rotation endpoint."""
                 label = "holder" if is_holder else "waiter"
-                _request_label.set(label)
                 client = TestClient(app)
                 try:
                     barrier.wait()  # Synchronize start with other thread
@@ -2245,6 +2260,7 @@ class TestCSRFTokenRotation:
                             "Cookie": f"{settings.session_cookie_name}={composite_token}",
                             "X-CSRF-Token": csrf_raw,
                             "Origin": "http://localhost:3000",
+                            "X-Test-Request-Label": label,
                         },
                     )
                     return resp

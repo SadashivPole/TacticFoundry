@@ -579,7 +579,7 @@ class TestOutboxConsumer:
 
     def test_publish_outbox_entries(self, db_session):
         """POST /api/v1/events/outbox/publish publishes pending entries."""
-        composite_token, _, _ = _make_user_and_session(db_session, "o1")
+        composite_token, csrf_raw, _ = _make_user_and_session(db_session, "o1")
 
         client = TestClient(app)
         try:
@@ -644,7 +644,7 @@ class TestOutboxConsumer:
 
     def test_publish_retry_with_backoff(self, db_session):
         """Failing destination is retried with exponential backoff."""
-        composite_token, _, _ = _make_user_and_session(db_session, "o2")
+        composite_token, csrf_raw, _ = _make_user_and_session(db_session, "o2")
 
         client = TestClient(app)
         try:
@@ -709,7 +709,7 @@ class TestOutboxConsumer:
 
     def test_publish_dead_letter_after_max_attempts(self, db_session):
         """Entries are dead-lettered after MAX_ATTEMPTS failures."""
-        composite_token, _, _ = _make_user_and_session(db_session, "o3")
+        composite_token, csrf_raw, _ = _make_user_and_session(db_session, "o3")
 
         client = TestClient(app)
         try:
@@ -772,7 +772,7 @@ class TestOutboxConsumer:
 
     def test_publish_empty_outbox(self, db_session):
         """Publishing with no pending entries returns zero counts."""
-        composite_token, _, _ = _make_user_and_session(db_session, "o4")
+        composite_token, csrf_raw, _ = _make_user_and_session(db_session, "o4")
 
         client = TestClient(app)
         try:

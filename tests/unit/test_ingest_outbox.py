@@ -37,6 +37,9 @@ class _FakeQuery:
         self._limit_val = n
         return self
 
+    def count(self):
+        return len(self.all())
+
     def all(self):
         # Apply simple in-memory filtering for pending status
         results = list(self._entries)
@@ -76,10 +79,10 @@ class _FakeSession:
         self.committed = False
         self.added = []
 
-    def query(self, model):
-        if model == Outbox:
+    def query(self, *args, **kwargs):
+        if args and args[0] == Outbox:
             return _FakeQuery(self._entries)
-        raise NotImplementedError(f"Query for {model} not mocked")
+        raise NotImplementedError(f"Query for {args} not mocked")
 
     def commit(self):
         self.committed = True

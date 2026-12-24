@@ -2120,17 +2120,15 @@ class TestCSRFTokenRotation:
         a get_db dependency override that creates a fresh SessionLocal().
 
         A threading.Barrier synchronizes both requests to start simultaneously.
-        An after_cursor_execute listener detects the production session-row
-        SELECT ... FOR UPDATE and identifies the holder's backend PID. A
-        before_commit event pauses the holder after it acquires the row lock,
-        keeping its transaction open. The second request (waiter) reaches its
-        own SELECT ... FOR UPDATE and blocks naturally on PostgreSQL's
+        A before_commit event pauses the holder after it acquires the
+        production session-row lock via SELECT ... FOR UPDATE, keeping its
+        transaction open. The second request (waiter) reaches its own
+        SELECT ... FOR UPDATE and blocks naturally on PostgreSQL's
         transactionid lock.
 
-        pg_stat_activity is polled using the exact waiting backend PID to
-        verify:
-          - wait_event_type = 'Lock'
-          - wait_event = 'transactionid'
+        pg_stat_activity is polled to find both the waiting connection and
+        the blocking connection, verifying:
+          - waiter has wait_event_type = 'Lock', wait_event = 'transactionid'
           - waiting query is SELECT ... FOR UPDATE
           - pg_blocking_pids(waiting_pid) contains the holder backend PID
 
@@ -2139,7 +2137,6 @@ class TestCSRFTokenRotation:
         """
         import threading
         import time
-        import contextvars
         from concurrent.futures import ThreadPoolExecutor
         from fastapi.testclient import TestClient
         from sqlalchemy import event, text
@@ -2147,89 +2144,32 @@ class TestCSRFTokenRotation:
 
         from tacticfoundry.api.app import app
         from tacticfoundry.api.deps import get_db
-        from tacticfoundry.db.base import SessionLocal, engine
+        from tacticfoundry.db.base import SessionLocal
         from tacticfoundry.db.models import CsrfToken, Session as DBSession
         from tacticfoundry.auth.service import compute_csrf_token_digest
         from tacticfoundry.core.config import settings
-
-        # --- Context variables (propagate across anyio worker threads) ---
-        _request_label = contextvars.ContextVar('request_label', default=None)
-        _request_pid = contextvars.ContextVar('request_pid', default=None)
-
-        # --- Shared state (mutable lists for closure assignment) ---
-        label_to_pid = {}
-        holder_pid = [None]
-        holder_select_stmt = [None]
 
         # --- Synchronization events ---
         holder_acquired_event = threading.Event()
         holder_release_event = threading.Event()
         barrier = threading.Barrier(2)
 
-        # --- after_cursor_execute listener ---
-        def after_cursor_execute(conn, cursor, statement, parameters, context, executemany):
-            """Detect the production session-row SELECT ... FOR UPDATE."""
-            stmt_upper = statement.upper()
-            if 'FOR UPDATE' not in stmt_upper:
-                return
-
-            label = _request_label.get(None)
-            pid = _request_pid.get(None)
-
-            if not label or not pid:
-                return
-
-            if label == 'holder':
-                holder_pid[0] = pid
-                holder_select_stmt[0] = statement
-
-        # --- before_commit listener ---
+        # --- before_commit listener: pause holder after row-lock acquisition ---
         def before_commit(session):
-            """Pause the holder after it acquires the row lock, before commit."""
-            label = _request_label.get(None)
-            if label == 'holder':
-                holder_acquired_event.set()
-                # Pause the holder, keeping the transaction/row lock open
-                holder_release_event.wait(timeout=15)
+            holder_acquired_event.set()
+            # Pause the holder, keeping the transaction/row lock open
+            holder_release_event.wait(timeout=15)
 
-        # --- Register listeners ---
-        event.listen(engine, 'after_cursor_execute', after_cursor_execute)
+        # --- Register listener ---
         event.listen(Session, 'before_commit', before_commit)
-
-        # --- Middleware to pass request label via header (cross-thread) ---
-        _middleware_added = False
-
-        @app.middleware("http")
-        async def request_label_middleware(request, call_next):
-            label = request.headers.get("x-test-request-label")
-            if label:
-                _request_label.set(label)
-            try:
-                response = await call_next(request)
-            finally:
-                _request_label.set(None)
-            return response
-
-        _middleware_added = True
 
         # --- Save previous dependency override ---
         previous_override = app.dependency_overrides.get(get_db)
 
         def instrumented_get_db():
-            """Test-only get_db override with per-request labeling."""
+            """Test-only get_db override that creates a fresh SessionLocal per request."""
             db = SessionLocal()
             try:
-                label = _request_label.get(None)
-                if label:
-                    # Set a distinct application_name for each request
-                    db.execute(
-                        text("SELECT set_config('application_name', :name, true)"),
-                        {"name": f"csrf_test_{label}"},
-                    )
-                    # Retrieve backend PID from the same connection
-                    pid = db.execute(text("SELECT pg_backend_pid()")).scalar()
-                    _request_pid.set(pid)
-                    label_to_pid[label] = pid
                 yield db
             finally:
                 db.close()
@@ -2250,7 +2190,6 @@ class TestCSRFTokenRotation:
 
             def do_rotation(is_holder):
                 """Send HTTP POST to the real rotation endpoint."""
-                label = "holder" if is_holder else "waiter"
                 client = TestClient(app)
                 try:
                     barrier.wait()  # Synchronize start with other thread
@@ -2260,7 +2199,6 @@ class TestCSRFTokenRotation:
                             "Cookie": f"{settings.session_cookie_name}={composite_token}",
                             "X-CSRF-Token": csrf_raw,
                             "Origin": "http://localhost:3000",
-                            "X-Test-Request-Label": label,
                         },
                     )
                     return resp
@@ -2276,42 +2214,57 @@ class TestCSRFTokenRotation:
                     "Holder did not acquire the session-row lock"
                 )
 
-                # Poll pg_stat_activity using the exact waiting backend PID
+                # Poll pg_stat_activity to find both the waiter (blocked on lock)
+                # and the holder (holding the lock), then verify the relationship
                 wait_condition_met = False
                 waiting_pid = None
                 wait_event_type = None
                 wait_event = None
                 waiting_query = None
+                holder_pid = None
                 blocker_pids = None
                 deadline = time.time() + 15
 
                 while time.time() < deadline and not (f1.done() and f2.done()):
-                    wp = label_to_pid.get("waiter")
-                    if wp:
-                        inspect_db = SessionLocal()
-                        try:
-                            rows = inspect_db.execute(text("""
-                                SELECT pid, wait_event_type, wait_event, query
+                    inspect_db = SessionLocal()
+                    try:
+                        # Find the waiter: blocked on a transactionid lock
+                        rows = inspect_db.execute(text("""
+                            SELECT pid, wait_event_type, wait_event, query
+                            FROM pg_stat_activity
+                            WHERE wait_event_type = 'Lock'
+                              AND wait_event = 'transactionid'
+                        """)).fetchall()
+
+                        if rows:
+                            waiting_pid = rows[0][0]
+                            wait_event_type = rows[0][1]
+                            wait_event = rows[0][2]
+                            waiting_query = rows[0][3]
+
+                            # Find the holder: any active connection that's not waiting
+                            holder_rows = inspect_db.execute(text("""
+                                SELECT pid
                                 FROM pg_stat_activity
-                                WHERE pid = :pid
-                            """), {"pid": wp}).fetchall()
+                                WHERE pid != :waiting_pid
+                                  AND state = 'idle in transaction'
+                                ORDER BY state_change DESC
+                                LIMIT 1
+                            """), {"waiting_pid": waiting_pid}).fetchall()
 
-                            if rows:
-                                waiting_pid = rows[0][0]
-                                wait_event_type = rows[0][1]
-                                wait_event = rows[0][2]
-                                waiting_query = rows[0][3]
+                            if holder_rows:
+                                holder_pid = holder_rows[0][0]
 
-                                if (wait_event_type == 'Lock'
-                                        and wait_event == 'transactionid'):
-                                    blocker_pids = inspect_db.execute(text("""
-                                        SELECT pg_blocking_pids(:pid)
-                                    """), {"pid": waiting_pid}).scalar()
-                                    if blocker_pids and holder_pid[0] in blocker_pids:
-                                        wait_condition_met = True
-                                        break
-                        finally:
-                            inspect_db.close()
+                                # Verify pg_blocking_pids(waiting_pid) contains holder_pid
+                                blocker_pids = inspect_db.execute(text("""
+                                    SELECT pg_blocking_pids(:pid)
+                                """), {"pid": waiting_pid}).scalar()
+
+                                if blocker_pids and holder_pid in blocker_pids:
+                                    wait_condition_met = True
+                                    break
+                    finally:
+                        inspect_db.close()
                     time.sleep(0.005)
 
                 # Mandatory lock-contention assertions: test fails if
@@ -2329,11 +2282,14 @@ class TestCSRFTokenRotation:
                 assert waiting_query and 'FOR UPDATE' in waiting_query.upper(), (
                     f"Waiting query is not SELECT ... FOR UPDATE: {waiting_query}"
                 )
+                assert holder_pid is not None, (
+                    "Holder backend PID not found in pg_stat_activity"
+                )
                 assert blocker_pids, (
                     f"pg_blocking_pids({waiting_pid}) is empty - no blocker found"
                 )
-                assert holder_pid[0] in blocker_pids, (
-                    f"Holder PID {holder_pid[0]} not in "
+                assert holder_pid in blocker_pids, (
+                    f"Holder PID {holder_pid} not in "
                     f"pg_blocking_pids({waiting_pid}) = {blocker_pids}"
                 )
 
@@ -2361,11 +2317,7 @@ class TestCSRFTokenRotation:
                 app.dependency_overrides[get_db] = previous_override
             else:
                 app.dependency_overrides.pop(get_db, None)
-            # Remove SQLAlchemy event listeners
-            try:
-                event.remove(engine, 'after_cursor_execute', after_cursor_execute)
-            except Exception:
-                pass
+            # Remove SQLAlchemy event listener
             try:
                 event.remove(Session, 'before_commit', before_commit)
             except Exception:

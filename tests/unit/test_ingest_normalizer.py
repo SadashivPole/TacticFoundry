@@ -65,9 +65,9 @@ def _make_mapping(source: str = "test_source", mapping_version: int = 1) -> Even
         mapping_version=mapping_version,
         mapping_data={
             "fields": {
-                "event_type_name": "data.event_type",
-                "severity_name": "data.severity",
-                "category_uid": "data.category_id",
+                "event_type_name": "event_type",
+                "severity_name": "severity",
+                "category_uid": "category_id",
             },
             "transforms": {
                 "severity_name": {"type": "uppercase"},

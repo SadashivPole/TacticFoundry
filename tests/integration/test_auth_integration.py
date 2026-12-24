@@ -2139,6 +2139,7 @@ class TestCSRFTokenRotation:
         """
         import threading
         import time
+        import contextvars
         from concurrent.futures import ThreadPoolExecutor
         from fastapi.testclient import TestClient
         from sqlalchemy import event, text
@@ -2151,8 +2152,9 @@ class TestCSRFTokenRotation:
         from tacticfoundry.auth.service import compute_csrf_token_digest
         from tacticfoundry.core.config import settings
 
-        # --- Thread-local request context ---
-        _request_ctx = threading.local()
+        # --- Context variables (propagate across anyio worker threads) ---
+        _request_label = contextvars.ContextVar('request_label', default=None)
+        _request_pid = contextvars.ContextVar('request_pid', default=None)
 
         # --- Shared state (mutable lists for closure assignment) ---
         label_to_pid = {}
@@ -2171,8 +2173,8 @@ class TestCSRFTokenRotation:
             if 'FOR UPDATE' not in stmt_upper:
                 return
 
-            label = getattr(_request_ctx, 'label', None)
-            pid = getattr(_request_ctx, 'pid', None)
+            label = _request_label.get(None)
+            pid = _request_pid.get(None)
 
             if not label or not pid:
                 return
@@ -2184,7 +2186,7 @@ class TestCSRFTokenRotation:
         # --- before_commit listener ---
         def before_commit(session):
             """Pause the holder after it acquires the row lock, before commit."""
-            label = getattr(_request_ctx, 'label', None)
+            label = _request_label.get(None)
             if label == 'holder':
                 holder_acquired_event.set()
                 # Pause the holder, keeping the transaction/row lock open
@@ -2201,7 +2203,7 @@ class TestCSRFTokenRotation:
             """Test-only get_db override with per-request labeling."""
             db = SessionLocal()
             try:
-                label = getattr(_request_ctx, 'label', None)
+                label = _request_label.get(None)
                 if label:
                     # Set a distinct application_name for each request
                     db.execute(
@@ -2210,7 +2212,7 @@ class TestCSRFTokenRotation:
                     )
                     # Retrieve backend PID from the same connection
                     pid = db.execute(text("SELECT pg_backend_pid()")).scalar()
-                    _request_ctx.pid = pid
+                    _request_pid.set(pid)
                     label_to_pid[label] = pid
                 yield db
             finally:
@@ -2233,7 +2235,7 @@ class TestCSRFTokenRotation:
             def do_rotation(is_holder):
                 """Send HTTP POST to the real rotation endpoint."""
                 label = "holder" if is_holder else "waiter"
-                _request_ctx.label = label
+                _request_label.set(label)
                 client = TestClient(app)
                 try:
                     barrier.wait()  # Synchronize start with other thread

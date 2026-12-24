@@ -408,7 +408,7 @@ class TestEventNormalization:
                     "mapping_data": {
                         "fields": {
                             "event_type_name": "data.event_type_name",
-                            "severity_name": "data.severity_name",
+                            "severity_name": "severity_name",
                         }
                     },
                     "is_active": True,

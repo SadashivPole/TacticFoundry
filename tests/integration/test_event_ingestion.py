@@ -571,45 +571,6 @@ class TestEventNormalization:
             .filter(Organization.name == "default")
             .first()
         )
-        if org is None:
-            org = Organization(name="default", display_name="Default Org")
-            db_session.add(org)
-            db_session.commit()
-
-        user = User(
-            username=f"evtuser{username_suffix}",
-            email=f"evtuser{username_suffix}@example.com",
-            password_hash=hash_password("Pass1234"),
-            is_active=True,
-        )
-        db_session.add(user)
-        db_session.commit()
-
-        db_session.add(
-            UserOrganization(user_id=user.id, organization_id=org.id)
-        )
-        db_session.commit()
-
-        db_session.add(
-            UserRole(user_id=user.id, role_id=1, organization_id=org.id)
-        )
-        db_session.commit()
-
-        # Create a session
-        session = DBSession(
-            user_id=user.id,
-            selector=f"evt_sel_{username_suffix}",
-            secret_digest="x" * 64,
-            expires_at=utc_now(),
-            is_revoked=False,
-            token_version=1,
-        )
-        db_session.add(session)
-        db_session.commit()
-        db_session.refresh(session)
-
-        composite_token = f"{session.selector}:dummysecret"
-        return composite_token, session.id
 
 
 @pytest.mark.integration

@@ -20,7 +20,8 @@ from tacticfoundry.db.models.base import utc_now
 
 def _make_user_and_session(db_session, username_suffix: str | None = None):
     """Create org + user + session, return (composite_token, session_id)."""
-    from tacticfoundry.auth.service import hash_password
+    from tacticfoundry.auth.service import create_session, hash_password
+    from tacticfoundry.db.models import Role
 
     if username_suffix is None:
         username_suffix = str(uuid4())[:8]
@@ -50,7 +51,6 @@ def _make_user_and_session(db_session, username_suffix: str | None = None):
     db_session.commit()
 
     # Look up an existing role instead of using hardcoded integer ID
-    from tacticfoundry.db.models import Role
     role = db_session.query(Role).filter(Role.name == "soc_l1_analyst").first()
     if role is None:
         role = Role(name="soc_l1_analyst", description="SOC L1 Analyst", is_system=True)
@@ -62,21 +62,15 @@ def _make_user_and_session(db_session, username_suffix: str | None = None):
     )
     db_session.commit()
 
-    # Create a session
-    session = DBSession(
-        user_id=user.id,
-        selector=f"evt_sel_{username_suffix}",
-        secret_digest="x" * 64,
-        expires_at=utc_now(),
-        is_revoked=False,
-        token_version=1,
+    # Use create_session from auth service (proper session creation)
+    _, composite_token = create_session(db_session, user, ttl_seconds=3600)
+    selector = composite_token.split(":")[0]
+    db_session_obj = (
+        db_session.query(DBSession)
+        .filter(DBSession.selector == selector)
+        .first()
     )
-    db_session.add(session)
-    db_session.commit()
-    db_session.refresh(session)
-
-    composite_token = f"{session.selector}:dummysecret"
-    return composite_token, session.id
+    return composite_token, db_session_obj.id
 
 
 @pytest.mark.integration

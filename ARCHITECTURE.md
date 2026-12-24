@@ -33,26 +33,29 @@ K Threat Intelligence — planned
 L AI-Assisted Investigation — planned  
 M SOC Analytics & Reporting — planned  
 
-## Implemented foundation (M3 + M3.1)
+## Implemented foundation (M3 + M3.1 + M3.2 + M3.2.1)
 
 ### Database (PostgreSQL + SQLAlchemy 2.x + Alembic)
 
 Tables created by migrations:
-- `33bb81229bdc` — Initial schema
+- `33bb81229bdc` — Initial schema (9 tables)
 - `048320e31aa3` — Session selector/secret redesign + login_attempts table
 - `692a4e3aca8d` — UUID FK type alignment
+- `a1b2c3d4e5f6` — rate_limit_buckets, csrf_tokens tables + unique constraints
 
 Tables:
 - `organizations` — single-organization by default, membership-designed for future multi-org
 - `users` — email, username, Argon2id password hash, active/superuser flags
 - `roles` — named roles with system flag
 - `permissions` — granular `<resource>:<action>` permissions
-- `role_permissions` — many-to-many role↔permission grants (UUID FKs)
-- `user_organizations` — user↔organization membership (UUID FKs)
-- `user_roles` — user↔role assignments, org-scoped (UUID FKs)
+- `role_permissions` — many-to-many role↔permission grants (UUID FKs, unique constraint)
+- `user_organizations` — user↔organization membership (UUID FKs, unique constraint)
+- `user_roles` — user↔role assignments, org-scoped (UUID FKs, unique constraint)
 - `sessions` — user_id (UUID), selector (unique indexed), secret_digest (HMAC-SHA256), expires_at, is_revoked, token_version
 - `audit_events` — actor, action, target, outcome, details, IP, user agent, timestamp
 - `login_attempts` — identifier, attempt_count, window_start, blocked_until (rate limiting)
+- `rate_limit_buckets` — bucket_key (unique), bucket_type, attempt_count, window_start, blocked_until
+- `csrf_tokens` — session_id (FK), token_digest (HMAC-SHA256), expires_at
 
 ### Authentication
 
@@ -60,18 +63,60 @@ Tables:
 - Cryptographically random session selector + secret
 - Token hashes stored (HMAC-SHA256); raw tokens never persisted
 - Server-side revocable sessions with TTL
+- Token versioning: `token_version` validated against `settings.session_token_version`
+- `rotate_sessions_on_pepper_change()` invalidates all sessions on pepper rotation
 - Generic failure messages (no user enumeration)
 - Login/logout/me/password-change API endpoints
-- Database-backed rate limiting (IP + username, HTTP 429)
+- Database-backed rate limiting (IP + account, HTTP 429 with Retry-After)
+
+### Authentication-source decision (cookie vs Bearer)
+
+- Session cookie + Bearer token both present → HTTP 401 (ambiguous authentication)
+- Session cookie only → authenticate via cookie, enforce CSRF on unsafe methods
+- Bearer token only → authenticate via Bearer, CSRF exempt
+- Neither → HTTP 401
+- Malformed Bearer header never bypasses cookie CSRF validation
 
 ### Authorization (RBAC)
 
 - 9 roles: platform_admin, security_admin, detection_engineer, soc_l1_analyst, soc_l2_analyst, soc_l3_analyst, threat_hunter, incident_responder, read_only_auditor
 - Deny-by-default; permissions enforced on the backend via database associations
+- Permission resolution: User → UserRole (org-scoped) → Role → RolePermission → Permission
 - Roles and permissions seeded idempotently using ROLE_PERMISSIONS[role_name]
-- Runtime authorization reads UserRole → Role → RolePermission → Permission (not hardcoded matrix)
+- Reconciliation process removes excessive permissions from system roles
 - Organization membership enforced on all authenticated requests
 - Self-escalation to platform_admin prevented
+- Only platform administrators may grant platform_admin or security_admin
+- Role-grant policy enforced in the same transaction as the assignment
+
+### CSRF protection
+
+- Synchronizer-token pattern
+- Per-session CSRF token stored as HMAC-SHA256 digest
+- Required in X-CSRF-Token header for POST/PUT/PATCH/DELETE cookie-authenticated requests
+- Bearer-token authentication exempt
+- Origin validated against configured trusted frontend origins
+- Referer used as fallback when Origin is missing
+- Missing Origin and Referer → 403 Forbidden
+- Constant-time digest comparison
+- CSRF validation uses the actual validated session object
+
+### Rate limiting
+
+- Settings: LOGIN_RATE_LIMIT_ATTEMPTS, LOGIN_RATE_LIMIT_WINDOW_SECONDS, LOGIN_RATE_LIMIT_BLOCK_SECONDS
+- Dedicated RATE_LIMIT_KEY for bucket identifier hashing (not reused from CSRF_SECRET_KEY)
+- Separate buckets per source IP and per account identifier
+- Combined IP+account bucket also tracked
+- Bucket identifiers keyed-hashed before storage (no raw IPs/usernames)
+- Atomic PostgreSQL upsert for concurrency safety across workers
+- All three bucket updates for one failed authentication within a single database transaction
+- Consistent lock acquisition order (IP → account → combined) prevents deadlocks
+- Returns HTTP 429 with Retry-After header when blocked
+- Block not extended by retries during lockout
+- Expired buckets cleaned up periodically
+- Does not trust X-Forwarded-For; uses direct client IP
+- On successful login, account bucket cleared (IP-wide protection for other accounts preserved)
+- Lockout is time-bounded (not indefinite); after block AND window expire, counter resets to 0
 
 ### Security boundaries
 

@@ -29,6 +29,7 @@ class LoginRequest(BaseModel):
 class LoginResponse(BaseModel):
     status: str
     user: dict
+    csrf_token: str
 
 
 class LogoutResponse(BaseModel):
@@ -51,3 +52,34 @@ class ChangePasswordRequest(BaseModel):
 
 class ChangePasswordResponse(BaseModel):
     status: str
+
+
+class CsrfTokenResponse(BaseModel):
+    csrf_token: str
+
+
+class CreateUserRequest(BaseModel):
+    """Request body for creating a new user."""
+
+    username: UsernameStr
+    email: str
+    password: PasswordStr
+    full_name: str | None = None
+
+
+class CreateUserResponse(BaseModel):
+    id: str
+    username: str
+    email: str
+    full_name: str | None = None
+    is_active: bool
+
+
+class AssignRoleRequest(BaseModel):
+    role_name: str
+
+
+class AssignRoleResponse(BaseModel):
+    status: str
+    user_id: str
+    role: str

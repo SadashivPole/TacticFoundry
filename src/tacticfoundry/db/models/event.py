@@ -24,7 +24,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from tacticfoundry.db.models.base import Base, TimestampMixin, utc_now
 
 
-class Event(Base, TimestampMixin):
+class Event(Base, TimestampMixin, UUIDMixin):
     """OCSF-aligned ingested security event.
 
     Stores raw event JSON in `data` column with OCSF-aligned typed columns
@@ -91,7 +91,7 @@ class Event(Base, TimestampMixin):
     )
 
 
-class EventMapping(Base, TimestampMixin):
+class EventMapping(Base, TimestampMixin, UUIDMixin):
     """Normalization mapping from a source event schema to OCSF.
 
     Defines how events from a specific source are mapped to OCSF fields.
@@ -111,7 +111,7 @@ class EventMapping(Base, TimestampMixin):
     )
 
 
-class Outbox(Base, TimestampMixin):
+class Outbox(Base, TimestampMixin, UUIDMixin):
     """Durable outbox for publishing events to downstream systems.
 
     Events are written to the outbox in the same transaction as the event

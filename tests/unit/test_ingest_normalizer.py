@@ -293,7 +293,7 @@ class TestNormalizationService:
         # We need to mock the query to return our events
         # For this test, just verify the service processes one event
         result = service.normalize_event(pending_event)
-        assert result["normalization_status"] is not None or "_normalization" in result
+        assert "_normalization" in result
 
     def test_get_nested_path_resolution(self):
         """_get_nested resolves dot-notation paths in nested dicts."""

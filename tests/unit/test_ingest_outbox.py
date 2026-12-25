@@ -40,6 +40,10 @@ class _FakeQuery:
     def count(self):
         return len(self.all())
 
+    def first(self):
+        results = self.all()
+        return results[0] if results else None
+
     def all(self):
         # Apply simple in-memory filtering for pending status
         results = list(self._entries)

@@ -227,6 +227,7 @@ class TestEventIngestion:
                     headers={
                         "Cookie": f"{settings.session_cookie_name}={composite_token}",
                         "Origin": "http://localhost:3000",
+                        "X-CSRF-Token": csrf_raw,
                     },
                     json={"source": src, "data": {"msg": src}},
                 )
@@ -407,7 +408,7 @@ class TestEventNormalization:
                     "source_version": "1.0",
                     "mapping_data": {
                         "fields": {
-                            "event_type_name": "data.event_type_name",
+                            "event_type_name": "event_type_name",
                             "severity_name": "severity_name",
                         }
                     },

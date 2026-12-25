@@ -67,7 +67,7 @@ class _FakeQuery:
 
         if self._order_by:
             # Sort by created_at ascending
-            results.sort(key=lambda e: e.created_at)
+            results.sort(key=lambda e: e.created_at or datetime.min)
 
         if self._limit_val:
             results = results[: self._limit_val]

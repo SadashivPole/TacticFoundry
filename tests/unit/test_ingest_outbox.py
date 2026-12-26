@@ -5,6 +5,7 @@ Runs without PostgreSQL — uses mocked database session.
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from unittest.mock import MagicMock
@@ -24,6 +25,7 @@ class _FakeQuery:
         self._filters = []
         self._order_by = None
         self._limit_val = None
+        self._group_by = None
 
     def filter(self, *args, **kwargs):
         self._filters.append((args, kwargs))
@@ -37,6 +39,10 @@ class _FakeQuery:
         self._limit_val = n
         return self
 
+    def group_by(self, *args):
+        self._group_by = args
+        return self
+
     def count(self):
         return len(self.all())
 
@@ -45,31 +51,42 @@ class _FakeQuery:
         return results[0] if results else None
 
     def all(self):
-        # Apply simple in-memory filtering for pending status
-        results = list(self._entries)
-        for args, kwargs in self._filters:
-            for k, v in kwargs.items():
-                if k == "status":
-                    results = [e for e in results if e.status == v]
-                if k == "next_retry_at":
-                    # For the 'is_' operator, args contains the column
-                    pass
-        # Apply next_retry_at <= now filter approximately
         now = utc_now()
-        filtered = []
-        for e in results:
-            if e.status != "pending":
-                continue
-            if e.next_retry_at is None or e.next_retry_at <= now:
-                filtered.append(e)
-        results = filtered
+        results = list(self._entries)
 
+        # Apply filtering from _filters
+        for args, kwargs in self._filters:
+            for arg in args:
+                if hasattr(arg, 'right') and hasattr(arg, 'left'):
+                    # SQLAlchemy column expression like Outbox.status == "pending"
+                    col_value = arg.right
+                    col_name = getattr(arg.left, 'name', None) or str(arg.left)
+                    if col_name == 'status' and isinstance(col_value, str):
+                        results = [e for e in results if e.status == col_value]
+                    if col_name == 'next_retry_at':
+                        # Handle next_retry_at.is_(None) or next_retry_at <= now
+                        results = [
+                            e for e in results
+                            if e.next_retry_at is None or e.next_retry_at <= now
+                        ]
+            for k, v in kwargs.items():
+                if k == "status" and isinstance(v, str):
+                    results = [e for e in results if e.status == v]
+                if k == "is_active" and isinstance(v, bool):
+                    results = [e for e in results if e.is_active == v]
+
+        # Apply sorting
         if self._order_by:
-            # Sort by created_at ascending
             results.sort(key=lambda e: e.created_at or datetime.min)
 
+        # Apply limit
         if self._limit_val:
             results = results[: self._limit_val]
+
+        # Handle group_by - return list of (status, count) tuples
+        if self._group_by:
+            counts = Counter(e.status for e in results)
+            return [(status, count) for status, count in counts.items()]
 
         return results
 
@@ -83,9 +100,8 @@ class _FakeSession:
         self.added = []
 
     def query(self, *args, **kwargs):
-        if args and args[0] == Outbox:
-            return _FakeQuery(self._entries)
-        raise NotImplementedError(f"Query for {args} not mocked")
+        # Return _FakeQuery for any model/class/column
+        return _FakeQuery(self._entries)
 
     def commit(self):
         self.committed = True

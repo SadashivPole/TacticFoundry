@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TacticFoundry — Detection Engineering, SIEM Integration &amp; Response Playbooks</title>
+  <meta name="description" content="Open-source platform to develop, validate, deploy and manage security detections and incident investigation workflows. Integrates with your SIEM instead of replacing it." />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1119'/%3E%3Cpath d='M8 9h16v3H18v11h-4V12H8z' fill='%234de3c1'/%3E%3C/svg%3E" />
+</head>
+<body>
+  <div class="backdrop" aria-hidden="true"></div>
+
+  <header class="site-header" id="top">
+    <div class="wrap header-inner">
+      <a class="brand" href="#top" aria-label="TacticFoundry home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="26" height="26"><rect width="32" height="32" rx="7" fill="#0f1a24"/><path d="M8 9h16v3.4H18V24h-4V12.4H8z" fill="#4de3c1"/></svg>
+        </span>
+        <span class="brand-name">TacticFoundry</span>
+      </a>
+
+      <nav class="nav" aria-label="Primary">
+        <a href="#modules">Modules</a>
+        <a href="#status">Status</a>
+        <a href="#security">Security</a>
+        <a href="#roadmap">Roadmap</a>
+        <a href="#quickstart">Quickstart</a>
+      </nav>
+
+      <a class="btn btn-ghost btn-small" href="https://github.com/SadashivPole/TacticFoundry" target="_blank" rel="noopener">
+        <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+        GitHub
+      </a>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="pulse"></span> Open source · Apache-2.0 · Auth foundation shipped</p>
+          <h1>Detections as code.<br />Responses under <span class="grad">human control</span>.</h1>
+          <p class="lead">
+            TacticFoundry is an open-source detection engineering, SIEM integration and
+            security response playbook platform. Build, validate, deploy and manage
+            detections — without replacing the SIEM you already run.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="#quickstart">Get started</a>
+            <a class="btn btn-ghost" href="#modules">Explore the modules</a>
+          </div>
+          <ul class="hero-facts">
+            <li><strong>9</strong> SOC roles modeled</li>
+            <li><strong>94</strong> tests passing in CI</li>
+            <li><strong>0</strong> auto-block actions</li>
+          </ul>
+        </div>
+
+        <div class="terminal" aria-label="Quickstart terminal example">
+          <div class="terminal-bar">
+            <span class="dot dot-r"></span><span class="dot dot-y"></span><span class="dot dot-g"></span>
+            <span class="terminal-title">~/TacticFoundry</span>
+          </div>
+          <pre class="terminal-body"><code><span class="t-cmd">$</span> git clone https://github.com/SadashivPole/TacticFoundry.git
+<span class="t-cmd">$</span> cd TacticFoundry
+<span class="t-cmd">$</span> python -m venv .venv &amp;&amp; <span class="t-acc">source .venv/bin/activate</span>
+<span class="t-cmd">$</span> pip install -e <span class="t-str">".[test]"</span>
+<span class="t-cmd">$</span> docker compose up -d <span class="t-dim"># PostgreSQL</span>
+<span class="t-cmd">$</span> alembic upgrade head
+<span class="t-cmd">$</span> pytest
+<span class="t-ok">94 passed</span> <span class="t-dim"># 30 unit · 64 integration</span></code></pre>
+          <button class="copy-btn" type="button" data-copy-target="quickstart-code" aria-label="Copy quickstart commands">
+            <span class="copy-label">Copy</span>
+          </button>
+          <template id="quickstart-code">git clone https://github.com/SadashivPole/TacticFoundry.git
+cd TacticFoundry
+python -m venv .venv
+source .venv/bin/activate
+pip install -e ".[test]"
+docker compose up -d
+alembic upgrade head
+pytest</template>
+        </div>
+      </div>
+    </section>
+
+    <!-- Principles strip -->
+    <section class="strip">
+      <div class="wrap strip-grid">
+        <article class="strip-item reveal">
+          <h3>Detection as Code</h3>
+          <p>Rules live in Git and are validated before they ever reach a SIEM.</p>
+        </article>
+        <article class="strip-item reveal">
+          <h3>Alerts only, never auto-block</h3>
+          <p>Consequential response actions always require explicit human approval.</p>
+        </article>
+        <article class="strip-item reveal">
+          <h3>No fabricated results</h3>
+          <p>Every capability reports its real verification level, from unit-tested to production-deployed.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- Modules -->
+    <section class="section" id="modules">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="kicker">Platform map</p>
+          <h2>Thirteen modules, one workflow</h2>
+          <p class="section-sub">From authoring a detection to a human-approved response, each module is designed as an independently versioned component (A–M).</p>
+        </div>
+
+        <div class="legend">
+          <span class="pill pill-live">Implemented</span>
+          <span class="pill pill-soon">Planned</span>
+        </div>
+
+        <div class="modules-grid">
+          <article class="module reveal">
+            <div class="module-letter">A</div>
+            <h3>Detection Content Factory</h3>
+            <p>Rule library, Sigma support and MITRE ATT&amp;CK mapping.</p>
+            <span class="pill pill-soon">Planned</span>
+          </article>
+          <article class="module reveal">
+            <div class="module-letter">B</div>
+            <h3>Detection Validation Engine</h3>
+            <p>YAML / Sigma schema checks with positive and negative fixtures.</p>
+            <span class="pill pill-soon">Planned</span>
+          </article>
+          <article class="module reveal">
+            <div class="module-letter">C</div>
+            <h3>Detection-as-Code CI/CD</h3>
+            <p>GitHub Actions validation and staged deployment pipelines.</p>
+            <span class="pill pill-soon">Planned</span>
+          </article>
+          <article class="module reveal">
+            <div class="module-letter">D</div>
+            <h3>Adversary Simulation</h3>
+            <p>Atomic Red Team and Stratus Red Team in an isolated lab only.</p>
+            <span class="pill pill-soon">Planned</span>
+          </article>
+          <article class="module reveal">
+            <div class="module-letter">E</div>
+            <h3>Telemetry Ingestion</h3>
+            <p>Normalization onto an OCSF-aligned event model.</p>
+            <span class="pill pill-soon">Planned</span>
+          </article>
+          <article class="module reveal">
+            <div class="module-letter">F</div>
+            <h3>SIEM Connector Framework</h3>
+            <p>Splunk, Sentinel, Wazuh, Elastic and QRadar adapters.</p>
+            <span class="pill pill-soon">Planned</span>
+          </article>
+          <article class="module reveal">
+            <div class="module-letter">G</div>
+            <h3>Detection &amp; Correlation</h3>
+            <p>Auth, Windows, network, cloud and endpoint detection logic.</p>
+            <span class="pill pill-soon">Planned</span>
+          </article>
+          <article class="module reveal">
+            <div class="module-letter">H</div>
+            <h3>Alert &amp; Incident Management</h3>
+            <p>JSON alerts and a full incident lifecycle.</p>
+            <span class="pill pill-soon">Planned</span>
+          </article>
+          <article class="module reveal">
+            <div class="module-letter">I</div>
+            <h3>Response Playbook Engine</h3>
+            <p>Declarative, version-controlled investigation playbooks.</p>
+            <span class="pill pill-soon">Planned</span>
+          </article>
+          <article class="module reveal">
+            <div class="module-letter">J</div>
+            <h3>Controlled Response Automation</h3>
+            <p>Approval-gated actions — never automatic containment.</p>
+            <span class="pill pill-soon">Planned</span>
+          </article>
+          <article class="module reveal">
+            <div class="module-letter">K</div>
+            <h3>Threat Intelligence</h3>
+            <p>IOC enrichment with optional VirusTotal / AbuseIPDB.</p>
+            <span class="pill pill-soon">Planned</span>
+          </article>
+          <article class="module reveal">
+            <div class="module-letter">L</div>
+            <h3>AI-Assisted Investigation</h3>
+            <p>Optional analysis that always stays human-reviewed.</p>
+            <span class="pill pill-soon">Planned</span>
+          </article>
+          <article class="module reveal">
+            <div class="module-letter">M</div>
+            <h3>SOC Analytics &amp; Reporting</h3>
+            <p>Detection coverage, alert trends and SOC reporting.</p>
+            <span class="pill pill-soon">Planned</span>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Status -->
+    <section class="section section-alt" id="status">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="kicker">Honest status</p>
+          <h2>What actually works today</h2>
+          <p class="section-sub">No roadmap items are sold as shipped. Here is the current state of the repository.</p>
+        </div>
+
+        <div class="status-grid">
+          <article class="card status-card reveal">
+            <span class="pill pill-live">Complete</span>
+            <h3>M3.2.2 — Security finalization</h3>
+            <p>The auth, permission and database foundation is implemented and CI-verified across Python 3.11, 3.12, 3.13 and 3.14.</p>
+            <ul class="tick-list">
+              <li>Argon2id password hashing</li>
+              <li>Server-side revocable sessions</li>
+              <li>Database-driven RBAC</li>
+              <li>CSRF &amp; rate limiting</li>
+            </ul>
+          </article>
+
+          <article class="card status-card reveal">
+            <span class="pill pill-next">Next</span>
+            <h3>M4 — Event ingestion &amp; normalization</h3>
+            <p>The next milestone on the roadmap: bringing telemetry onto an OCSF-aligned event model.</p>
+            <ul class="tick-list muted">
+              <li>Event schema</li>
+              <li>Ingestion pipeline</li>
+              <li>Normalization</li>
+            </ul>
+          </article>
+
+          <article class="card status-card reveal">
+            <span class="pill pill-live">Implemented</span>
+            <h3>Authentication API</h3>
+            <p>FastAPI endpoints for login, logout, password change and CSRF token issuance.</p>
+            <div class="endpoint-list">
+              <code>POST /api/v1/auth/login</code>
+              <code>POST /api/v1/auth/logout</code>
+              <code>GET&nbsp; /api/v1/auth/me</code>
+              <code>POST /api/v1/auth/password/change</code>
+              <code>GET&nbsp; /api/v1/auth/csrf-token</code>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Security -->
+    <section class="section" id="security">
+      <div class="wrap security-grid">
+        <div class="security-copy">
+          <p class="kicker">Security posture</p>
+          <h2>Built like a security product, not a demo</h2>
+          <p class="section-sub">The foundation was deliberately hardened before any feature work. Authorization is enforced on the backend, deny-by-default, and every sensitive action is audited.</p>
+          <div class="badge-grid">
+            <span class="badge">Argon2id</span>
+            <span class="badge">HMAC-SHA256 sessions</span>
+            <span class="badge">CSRF synchronizer tokens</span>
+            <span class="badge">Rate limiting</span>
+            <span class="badge">Org isolation</span>
+            <span class="badge">Audit logging</span>
+            <span class="badge">TLS-ready</span>
+            <span class="badge">Secrets never in Git</span>
+          </div>
+        </div>
+
+        <ul class="security-list">
+          <li class="reveal">
+            <h3>Selector / secret session tokens</h3>
+            <p>Only a selector and an HMAC-SHA256 digest are persisted. Raw tokens are never stored or logged.</p>
+          </li>
+          <li class="reveal">
+            <h3>Cookie vs Bearer clarity</h3>
+            <p>Ambiguous simultaneous credentials are rejected with 401. Cookie auth always enforces CSRF on unsafe methods.</p>
+          </li>
+          <li class="reveal">
+            <h3>Database-backed rate limiting</h3>
+            <p>Atomic PostgreSQL upserts across per-IP, per-account and combined buckets, with lock-order discipline to prevent deadlocks.</p>
+          </li>
+          <li class="reveal">
+            <h3>Nine roles, least privilege</h3>
+            <p>Platform admin to read-only auditor, with role-grant policy enforced in the same transaction as assignment.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Roadmap -->
+    <section class="section section-alt" id="roadmap">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="kicker">Roadmap</p>
+          <h2>From foundation to full SOC workflow</h2>
+          <p class="section-sub">Milestones M0–M21, each with measurable acceptance criteria.</p>
+        </div>
+
+        <ol class="timeline">
+          <li class="done">
+            <div class="tl-dot"></div>
+            <div class="tl-body">
+              <span class="tl-tag">M0 – M2.1</span>
+              <h3>Foundation &amp; repository setup</h3>
+              <p>Environment audit, product spec, repository scaffold, CI hardening.</p>
+            </div>
+          </li>
+          <li class="done">
+            <div class="tl-dot"></div>
+            <div class="tl-body">
+              <span class="tl-tag">M3 – M3.2.2</span>
+              <h3>Auth, permissions &amp; database</h3>
+              <p>Sessions, RBAC, CSRF, rate limiting, org isolation and concurrency validation.</p>
+            </div>
+          </li>
+          <li class="active">
+            <div class="tl-dot"></div>
+            <div class="tl-body">
+              <span class="tl-tag">M4</span>
+              <h3>Event ingestion &amp; normalization</h3>
+              <p>OCSF-aligned event model and ingestion pipeline.</p>
+            </div>
+          </li>
+          <li>
+            <div class="tl-dot"></div>
+            <div class="tl-body">
+              <span class="tl-tag">M5 – M10</span>
+              <h3>Detection lifecycle</h3>
+              <p>Rule management, Sigma conversion, test engine, adversary simulation, first SIEM connector, deployment.</p>
+            </div>
+          </li>
+          <li>
+            <div class="tl-dot"></div>
+            <div class="tl-body">
+              <span class="tl-tag">M11 – M14</span>
+              <h3>Alerts, playbooks, incidents &amp; response</h3>
+              <p>Correlation, playbook engine, incident evidence, approval-gated response integrations.</p>
+            </div>
+          </li>
+          <li>
+            <div class="tl-dot"></div>
+            <div class="tl-body">
+              <span class="tl-tag">M15 – M21</span>
+              <h3>Intelligence, AI, scale &amp; release</h3>
+              <p>Threat intel, AI assistance, more SIEM adapters, dashboards, hardening and public docs.</p>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- Quickstart -->
+    <section class="section" id="quickstart">
+      <div class="wrap quickstart-grid">
+        <div>
+          <p class="kicker">Get started</p>
+          <h2>Run it locally in minutes</h2>
+          <p class="section-sub">Requirements: Python 3.11+, Docker (for PostgreSQL), and the repository cloned locally.</p>
+          <div class="step-list">
+            <div class="step"><span class="step-n">01</span><div><h3>Clone &amp; install</h3><p>Create a virtual environment and install the package with test dependencies.</p></div></div>
+            <div class="step"><span class="step-n">02</span><div><h3>Start PostgreSQL</h3><p>Bring the database up with Docker Compose, then run Alembic migrations.</p></div></div>
+            <div class="step"><span class="step-n">03</span><div><h3>Run the tests</h3><p><code>pytest</code> runs 30 unit tests without a database and 64 integration tests against PostgreSQL.</p></div></div>
+          </div>
+        </div>
+
+        <div class="terminal terminal-static">
+          <div class="terminal-bar">
+            <span class="dot dot-r"></span><span class="dot dot-y"></span><span class="dot dot-g"></span>
+            <span class="terminal-title">setup</span>
+          </div>
+          <pre class="terminal-body"><code><span class="t-cmd">$</span> python -m venv .venv
+<span class="t-cmd">$</span> source .venv/bin/activate <span class="t-dim"># or .venv\Scripts\activate</span>
+<span class="t-cmd">$</span> pip install -e <span class="t-str">".[test]"</span>
+<span class="t-cmd">$</span> docker compose up -d
+<span class="t-cmd">$</span> alembic upgrade head
+<span class="t-cmd">$</span> pytest tests/unit -v
+<span class="t-cmd">$</span> pytest tests/integration -v</code></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- CTA -->
+    <section class="cta-band">
+      <div class="wrap cta-inner">
+        <div>
+          <h2>Follow the build</h2>
+          <p>Early development, in the open. Star the repository or open an issue to help shape the roadmap.</p>
+        </div>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/SadashivPole/TacticFoundry" target="_blank" rel="noopener">View on GitHub</a>
+          <a class="btn btn-ghost" href="https://github.com/SadashivPole/TacticFoundry/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener">Contributing guide</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="22" height="22"><rect width="32" height="32" rx="7" fill="#0f1a24"/><path d="M8 9h16v3.4H18V24h-4V12.4H8z" fill="#4de3c1"/></svg>
+        </span>
+        <span>TacticFoundry</span>
+      </div>
+      <p class="footer-note">Apache-2.0 licensed. An independently named product, not affiliated with SigmaHQ, Atomic Red Team or other referenced projects.</p>
+      <div class="footer-links">
+        <a href="https://github.com/SadashivPole/TacticFoundry" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/SadashivPole/TacticFoundry/blob/main/SECURITY.md" target="_blank" rel="noopener">Security</a>
+        <a href="https://github.com/SadashivPole/TacticFoundry/blob/main/LICENSE" target="_blank" rel="noopener">License</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

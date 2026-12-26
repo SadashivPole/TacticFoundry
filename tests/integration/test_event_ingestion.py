@@ -340,6 +340,7 @@ class TestEventIngestion:
                 headers={
                     "Cookie": f"{settings.session_cookie_name}={composite_token}",
                     "Origin": "http://localhost:3000",
+                    "X-CSRF-Token": csrf_raw,
                 },
             )
             assert resp2.status_code == 200

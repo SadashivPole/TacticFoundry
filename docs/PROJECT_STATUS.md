@@ -35,10 +35,10 @@ M5 Stage 1 — Detection rule model + CRUD API — In progress
   - Task 7: 88 tests (unit + integration), CI passing on Python 3.11-3.14
 
 ## In progress
-- M5 Stage 5 — First SIEM connector — Starting
+- M5 Stage 6 — Deployment — Starting
 
 ## Next task
-M5 Stage 5 — First SIEM connector (Splunk HEC / Event ingestion adapter)
+M5 Stage 6 — Deployment (Docker, docker-compose, health checks, production config)
 
 ## Git commits
 - M2: `0375ad7d4f2d3b0d9eba6ed8ddb2f46be074ecfa` (main)

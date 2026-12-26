@@ -20,6 +20,23 @@ services:
     networks:
       - tacticfoundry
 
+  tacticfoundry:
+    build: .
+    container_name: tacticfoundry-app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg2://tacticfoundry:tacticfoundry@postgres:5432/tacticfoundry
+      ENVIRONMENT: production
+      SESSION_COOKIE_SECURE: "true"
+      SESSION_COOKIE_SAMESITE: lax
+    ports:
+      - "8000:8000"
+    networks:
+      - tacticfoundry
+    restart: unless-stopped
+
 volumes:
   tacticfoundry_pgdata:
 

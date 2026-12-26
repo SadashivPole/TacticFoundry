@@ -223,13 +223,14 @@ class TestEventIngestion:
             # Ingest events from two sources
             for src in ["src_a", "src_b"]:
                 client.post(
-                    "/api/v1/events",
-                    headers={
-                        "Cookie": f"{settings.session_cookie_name}={composite_token}",
-                        "Origin": "http://localhost:3000",
-                    },
-                    json={"source": src, "data": {"msg": src}},
-                )
+                "/api/v1/events",
+                headers={
+                    "Cookie": f"{settings.session_cookie_name}={composite_token}",
+                    "Origin": "http://localhost:3000",
+                    "X-CSRF-Token": csrf_raw,
+                },
+                json={"source": src, "data": {"msg": src}},
+            )
 
             # List all
             resp = client.get(

@@ -65,20 +65,16 @@ class _FakeQuery:
                         col_value = col_value.value
                     col_name = getattr(arg.left, 'name', None) or str(arg.left)
                     # Handle col_name with table prefix (e.g., "outbox.status")
-                    status_match = col_name == 'status' or col_name.endswith('.status')
-                    retry_match = col_name == 'next_retry_at' or col_name.endswith('.next_retry_at')
-                    if status_match and isinstance(col_value, str):
-                        results = [e for e in results if e.status == col_value]
-                    if retry_match:
-                        results = [
-                            e for e in results
-                            if e.next_retry_at is None or e.next_retry_at <= now
-                        ]
-                    # Also handle complex expressions by string matching
-                    arg_str = str(arg)
-                    if 'next_retry_at' in arg_str and 'is_(' in arg_str:
-                        # Handle next_retry_at.is_(None) - entries with NULL next_retry_at are due
-                        pass  # Already handled by the retry_match filter above
+                    if col_name == 'status' or col_name.endswith('.status'):
+                        if isinstance(col_value, str):
+                            results = [e for e in results if e.status == col_value]
+                # Handle complex expressions by string matching for next_retry_at
+                arg_str = str(arg)
+                if 'next_retry_at' in arg_str:
+                    results = [
+                        e for e in results
+                        if e.next_retry_at is None or e.next_retry_at <= now
+                    ]
             for k, v in kwargs.items():
                 if k == "status" and isinstance(v, str):
                     results = [e for e in results if e.status == v]

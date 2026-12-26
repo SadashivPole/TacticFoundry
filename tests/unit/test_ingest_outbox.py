@@ -27,12 +27,6 @@ class _FakeQuery:
 
     def filter(self, *args, **kwargs):
         self._filters.append((args, kwargs))
-        # Apply simple in-memory filtering for is_active
-        if 'is_active' in kwargs:
-            val = kwargs['is_active']
-            if hasattr(val, 'args') and len(val.args) > 1:
-                active_val = val.args[1]
-                self._entries = [e for e in self._entries if e.is_active == active_val]
         return self
 
     def order_by(self, *args, **kwargs):

@@ -27,7 +27,9 @@ class _FakeQuery:
         return self
 
     def first(self):
-        return self._mapping
+        if self._mapping is not None and self._mapping.is_active:
+            return self._mapping
+        return None
 
 
 class _FakeSession:

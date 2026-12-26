@@ -114,9 +114,12 @@ class OutboxPublisher:
             raise OutboxPublishError(f"Destination {destination} is unreachable")
 
         # Mark the entry as published in the payload metadata
-        payload["_published_at"] = utc_now().isoformat()
-        payload["_published_to"] = destination
-        entry.payload = payload
+        # Create a new dict so SQLAlchemy detects the change
+        entry.payload = {
+            **payload,
+            "_published_at": utc_now().isoformat(),
+            "_published_to": destination,
+        }
 
     def _backoff_delay(self, attempt: int) -> int:
         """Calculate exponential backoff delay in seconds.

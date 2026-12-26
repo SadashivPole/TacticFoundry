@@ -13,7 +13,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from tacticfoundry.api.v1 import auth, users
+from tacticfoundry.api.v1 import auth, events, users
 from tacticfoundry.core.config import settings
 
 app = FastAPI(
@@ -33,6 +33,7 @@ app.add_middleware(
 
 app.include_router(auth.router, prefix="/api/v1")
 app.include_router(users.router, prefix="/api/v1")
+app.include_router(events.router, prefix="/api/v1")
 
 
 @app.on_event("startup")

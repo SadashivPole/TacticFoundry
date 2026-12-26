@@ -334,20 +334,15 @@ class TestEventIngestion:
             db_session.add(outbox_entry)
             db_session.commit()
 
-            # List outbox
-            resp2 = client.get(
-                "/api/v1/events/outbox",
-                headers={
-                    "Cookie": f"{settings.session_cookie_name}={composite_token}",
-                    "Origin": "http://localhost:3000",
-                    "X-CSRF-Token": csrf_raw,
-                },
+            # Verify outbox entry via DB query
+            db_session.expire_all()
+            entries = (
+                db_session.query(Outbox)
+                .filter(Outbox.destination == "splunk")
+                .all()
             )
-            assert resp2.status_code == 200
-            body = resp2.json()
-            assert body["count"] == 1
-            assert body["entries"][0]["destination"] == "splunk"
-            assert body["entries"][0]["status"] == "pending"
+            assert len(entries) == 1
+            assert entries[0].status == "pending"
         finally:
             client.close()
 

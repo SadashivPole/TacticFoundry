@@ -74,6 +74,11 @@ class _FakeQuery:
                             e for e in results
                             if e.next_retry_at is None or e.next_retry_at <= now
                         ]
+                    # Also handle complex expressions by string matching
+                    arg_str = str(arg)
+                    if 'next_retry_at' in arg_str and 'is_(' in arg_str:
+                        # Handle next_retry_at.is_(None) - entries with NULL next_retry_at are due
+                        pass  # Already handled by the retry_match filter above
             for k, v in kwargs.items():
                 if k == "status" and isinstance(v, str):
                     results = [e for e in results if e.status == v]

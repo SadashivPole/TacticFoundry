@@ -61,10 +61,12 @@ class _FakeQuery:
                     # SQLAlchemy column expression like Outbox.status == "pending"
                     col_value = arg.right
                     col_name = getattr(arg.left, 'name', None) or str(arg.left)
-                    if col_name == 'status' and isinstance(col_value, str):
+                    # Handle col_name with table prefix (e.g., "outbox.status")
+                    status_match = col_name == 'status' or col_name.endswith('.status')
+                    retry_match = col_name == 'next_retry_at' or col_name.endswith('.next_retry_at')
+                    if status_match and isinstance(col_value, str):
                         results = [e for e in results if e.status == col_value]
-                    if col_name == 'next_retry_at':
-                        # Handle next_retry_at.is_(None) or next_retry_at <= now
+                    if retry_match:
                         results = [
                             e for e in results
                             if e.next_retry_at is None or e.next_retry_at <= now

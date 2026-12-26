@@ -35,10 +35,10 @@ M5 Stage 1 — Detection rule model + CRUD API — In progress
   - Task 7: 88 tests (unit + integration), CI passing on Python 3.11-3.14
 
 ## In progress
-- M5 Stage 1 — Detection rule model + CRUD API (Module C: Detection-as-Code CI/CD)
+- M5 Stage 2 — Sigma rule conversion engine — COMPLETE — Merged into main
 
 ## Next task
-M5 Stage 1 — Detection rule model + CRUD API
+M5 Stage 3 — Detection rule test engine (evaluate rules against events)
 
 ## Git commits
 - M2: `0375ad7d4f2d3b0d9eba6ed8ddb2f46be074ecfa` (main)

@@ -10,7 +10,7 @@ from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 # --- Reusable constrained string types ---
 RuleIdStr = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)]
@@ -84,8 +84,15 @@ class DetectionRuleUpdate(BaseModel):
 class DetectionRuleResponse(BaseModel):
     """Full detection rule response."""
 
+    model_config = ConfigDict(from_attributes=True)
+
     id: str
     rule_id: str
+
+    @field_validator("id", mode="before")
+    @classmethod
+    def _id_to_str(cls, v):
+        return str(v)
     name: str
     description: str | None
     author: str | None

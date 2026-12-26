@@ -214,3 +214,55 @@ def delete_detection_rule(
     db.commit()
 
     return None
+
+
+@router.post(
+    "/{rule_id}/evaluate",
+    status_code=status.HTTP_200_OK,
+)
+def evaluate_detection_rule(
+    rule_id: str,
+    body: dict,
+    db: DBSession,
+    current_user: CurrentUser,
+):
+    """Evaluate a detection rule against event data.
+
+    Request body: { "data": { ...event data... } }
+
+    Returns: { "rule_id": "...", "fired": true/false, "matched": true/false }
+    """
+    rule = db.execute(
+        select(DetectionRule).where(DetectionRule.rule_id == rule_id)
+    ).scalar_one_or_none()
+    if not rule:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Detection rule with rule_id '{rule_id}' not found",
+        )
+
+    event_data = body.get("data")
+    if not isinstance(event_data, dict):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Request body must contain a 'data' object field",
+        )
+
+    from tacticfoundry.detection.evaluator import evaluate_rule
+    from tacticfoundry.db.models.base import utc_now
+
+    fired = evaluate_rule(rule.detection, event_data)
+
+    # Update fire count if rule fired
+    if fired:
+        rule.fire_count = (rule.fire_count or 0) + 1
+        rule.last_evaluated_at = utc_now()
+        db.commit()
+
+    return {
+        "rule_id": rule.rule_id,
+        "fired": fired,
+        "matched": fired,
+        "rule_name": rule.name,
+        "severity": rule.severity,
+    }

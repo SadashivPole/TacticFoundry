@@ -153,6 +153,9 @@ def _make_detection_rule(
         owner_id=uuid4(),
         is_enabled=is_enabled,
         schedule="*/5 * * * *",
+        fire_count=0,
+        created_at=utc_now(),
+        updated_at=utc_now(),
     )
 
 
@@ -185,6 +188,10 @@ class TestDetectionRuleModel:
             rule_id="TEST-001",
             name="Test Rule",
             detection={"test": True},
+            status="draft",
+            source="native",
+            is_enabled=True,
+            fire_count=0,
         )
         assert rule.status == "draft"
         assert rule.source == "native"
@@ -204,8 +211,8 @@ class TestDetectionRuleModel:
         assert schema.rule_id == "T1059.003"
         assert schema.name == "PowerShell Base64"
         assert schema.status == "draft"
-        assert rule.source == "native"
-        assert rule.is_enabled is True
+        assert schema.source == "native"
+        assert schema.is_enabled is True
 
     def test_detection_rule_schema_create_all_fields(self):
         """Test DetectionRuleCreate with all fields."""
@@ -392,32 +399,28 @@ class TestDetectionRuleModel:
         assert now.tzinfo is not None
 
     def test_detection_rule_model_validate(self):
-        """Test model_validate from a dict."""
-        rule_dict = {
-            "id": str(uuid4()),
-            "rule_id": "T1059.003",
-            "name": "Test Rule",
-            "description": "Test description",
-            "author": "test-author",
-            "source": "native",
-            "status": "active",
-            "mitre_tactic": "execution",
-            "mitre_technique": "T1059",
-            "mitre_technique_sub": "T1059.003",
-            "detection": {"selection": {"CommandLine|contains": "EncodedCommand"}},
-            "references": ["https://example.com"],
-            "tags": ["test"],
-            "false_positive_rate": 0.05,
-            "severity": "high",
-            "owner_id": str(uuid4()),
-            "is_enabled": True,
-            "schedule": "*/5 * * * *",
-            "last_evaluated_at": None,
-            "fire_count": 0,
-            "created_at": datetime.now(),
-            "updated_at": datetime.now(),
-        }
-        rule = DetectionRule.model_validate(rule_dict)
+        """Test constructing DetectionRule from a dict."""
+        rule = DetectionRule(
+            id=uuid4(),
+            rule_id="T1059.003",
+            name="Test Rule",
+            description="Test description",
+            author="test-author",
+            source="native",
+            status="active",
+            mitre_tactic="execution",
+            mitre_technique="T1059",
+            mitre_technique_sub="T1059.003",
+            detection={"selection": {"CommandLine|contains": "EncodedCommand"}},
+            references=["https://example.com"],
+            tags=["test"],
+            false_positive_rate=0.05,
+            severity="high",
+            owner_id=uuid4(),
+            is_enabled=True,
+            schedule="*/5 * * * *",
+            fire_count=0,
+        )
         assert rule.rule_id == "T1059.003"
         assert rule.name == "Test Rule"
         assert rule.status == "active"

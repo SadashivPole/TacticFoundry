@@ -10,8 +10,9 @@ TacticFoundry helps cybersecurity teams develop, validate, deploy, and manage se
 [![SQLAlchemy 2.x](https://img.shields.io/badge/SQLAlchemy-2.x-D71E00.svg)](https://www.sqlalchemy.org/)
 [![Alembic](https://img.shields.io/badge/Alembic-Migrations-gray.svg)](https://alembic.sqlalchemy.org/)
 [![pytest](https://img.shields.io/badge/pytest-Testing-blue.svg)](https://pytest.org/)
+[![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg)](https://www.docker.com/)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![M3.2.2 CI: Passing](https://img.shields.io/badge/CI-M3.2.2%20Passing-green.svg)](https://github.com/SadashivPole/TacticFoundry/actions)
+[![CI: Passing](https://img.shields.io/badge/CI-Passing-brightgreen.svg)](https://github.com/SadashivPole/TacticFoundry/actions)
 
 ---
 
@@ -28,15 +29,27 @@ TacticFoundry helps cybersecurity teams develop, validate, deploy, and manage se
 | 🛡️ **Rate Limiting** | Per-IP and per-account buckets with lockout, exponential backoff, and transactional consistency |
 | 📋 **RBAC** | 9 granular roles with deny-by-default permissions, org-scoped assignments |
 | 📊 **Audit Logging** | Immutable security event tracking for authz, detection changes, and response actions |
-| 🔌 **Modular Architecture** | 13 planned modules (A–M) covering ingestion, detection, response, and reporting |
+| 📡 **Event Ingestion** | OCSF-aligned event model, ingestion pipeline, normalization, MITRE ATT&CK enrichment |
+| 📦 **Durable Outbox** | PostgreSQL-backed retry publisher with dead-lettering for event delivery |
+| 📝 **Detection Rules** | CRUD API for detection rules with Sigma rule import and evaluation engine |
+| ⚔️ **Adversary Simulation** | Atomic attack simulation (MITRE ATT&CK techniques) with detection coverage reporting |
+| 🔗 **SIEM Connectors** | Splunk HEC connector for event ingestion into TacticFoundry |
+| 🐳 **Deployment** | Multi-stage Dockerfile, docker-compose, health checks, non-root runtime |
 
 ### Current Status
 
 | Milestone | Status | Description |
 |-----------|--------|-------------|
-| M0–M3.2.2 | ✅ Complete | Foundation, authentication, CSRF rotation, rate limiting, RBAC, concurrency-safe concurrency tests |
-| M3.2.2 CI | ✅ Passing | 94 tests (30 unit + 64 integration) across Python 3.11–3.14 |
-| M4 | 🚧 In Progress | Event ingestion & normalization (OCSF-aligned event model, MITRE ATT&CK enrichment) |
+| M0–M3.2.2 | ✅ Complete | Foundation, authentication, CSRF rotation, rate limiting, RBAC, concurrency tests |
+| M4 | ✅ Complete | Event ingestion & normalization (OCSF-aligned event model, MITRE ATT&CK enrichment, durable outbox) |
+| M5 Stage 1 | ✅ Complete | Detection rule model + CRUD API |
+| M5 Stage 2 | ✅ Complete | Sigma rule conversion engine (import Sigma YAML as DetectionRule) |
+| M5 Stage 3 | ✅ Complete | Detection rule test engine (evaluate rules against events) |
+| M5 Stage 4 | ✅ Complete | Adversary simulation (atomic attack testing with coverage reporting) |
+| M5 Stage 5 | ✅ Complete | First SIEM connector (Splunk HEC) |
+| M5 Stage 6 | ✅ Complete | Deployment (Docker, docker-compose, health checks, production config) |
+
+CI: **199 unit tests passing** across Python 3.11–3.14
 
 ---
 
@@ -74,7 +87,17 @@ alembic upgrade head
 pytest
 ```
 
-### Running the Application
+### Running with Docker
+
+```bash
+# Start PostgreSQL and the application
+docker-compose up -d
+
+# Access the API documentation
+# Open http://localhost:8000/docs in your browser
+```
+
+### Running the Application (development)
 
 ```bash
 # Start the development server
@@ -100,6 +123,7 @@ TacticFoundry follows a modular, defense-in-depth architecture.
 | **Password Hashing** | Argon2id (via passlib) |
 | **Session Tokens** | HMAC-SHA256 with pepper |
 | **Testing** | pytest (unit + integration against real PostgreSQL) |
+| **Containerization** | Docker (multi-stage build, non-root runtime) |
 | **CI/CD** | GitHub Actions (Python 3.11–3.14 matrix) |
 
 ### Module Roadmap (A–M)
@@ -108,10 +132,10 @@ TacticFoundry follows a modular, defense-in-depth architecture.
 |--------|------|--------|
 | A | Detection Content Factory | Planned |
 | B | Detection Validation Engine | Planned |
-| C | Detection-as-Code CI/CD | Planned |
-| D | Adversary Simulation | Planned |
-| E | Telemetry Ingestion & Normalization | In Progress (M4) |
-| F | Multi-SIEM Connector Framework | Planned |
+| C | Detection-as-Code CI/CD | ✅ Complete (M5 Stages 1–6) |
+| D | Adversary Simulation | ✅ Complete (M5 Stage 4) |
+| E | Telemetry Ingestion & Normalization | ✅ Complete (M4) |
+| F | Multi-SIEM Connector Framework | ✅ Started (Splunk HEC — M5 Stage 5) |
 | G | Detection & Correlation Engine | Planned |
 | H | Alert & Incident Management | Planned |
 | I | Security Response Playbook Engine | Planned |
@@ -162,7 +186,7 @@ TacticFoundry follows a modular, defense-in-depth architecture.
 | `POST` | `/api/v1/auth/password/change` | Change password |
 | `POST` | `/api/v1/auth/csrf-token` | Rotate CSRF token (atomic) |
 
-### Events (M4 — In Progress)
+### Events (M4 — Telemetry Ingestion)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
@@ -174,6 +198,37 @@ TacticFoundry follows a modular, defense-in-depth architecture.
 | `POST` | `/api/v1/events/normalize` | Normalize pending events with MITRE ATT&CK enrichment |
 | `GET` | `/api/v1/events/outbox` | List durable outbox entries |
 | `POST` | `/api/v1/events/outbox/publish` | Publish due outbox entries with retry logic |
+
+### Detection Rules (M5 — Detection-as-Code CI/CD)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/v1/detection-rules` | Create a detection rule |
+| `GET` | `/api/v1/detection-rules` | List detection rules with filtering |
+| `GET` | `/api/v1/detection-rules/{rule_id}` | Get a single detection rule |
+| `PUT` | `/api/v1/detection-rules/{rule_id}` | Update a detection rule |
+| `DELETE` | `/api/v1/detection-rules/{rule_id}` | Delete a detection rule |
+| `POST` | `/api/v1/detection-rules/{rule_id}/evaluate` | Evaluate a rule against event data |
+
+### Sigma Rule Import
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/v1/sigma/import` | Import a Sigma rule YAML as a DetectionRule |
+
+### Adversary Simulation
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/v1/adversary/tests` | List available atomic tests |
+| `POST` | `/api/v1/adversary/simulate` | Run an atomic test and evaluate detection rules |
+
+### SIEM Connectors
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/v1/connectors` | List configured connectors |
+| `POST` | `/api/v1/connectors/splunk/ingest` | Ingest Splunk HEC events |
 
 ### Health
 
@@ -202,13 +257,13 @@ pytest tests/integration/
 pytest --cov=tacticfoundry --cov-report=html
 ```
 
-### Test Coverage (M3.2.2)
+### Test Coverage
 
 | Type | Count | Status |
 |------|-------|--------|
-| Unit tests | 30 | ✅ Passing |
-| Integration tests | 64 | ✅ Passing (real PostgreSQL) |
-| **Total** | **94** | ✅ **CI Verified** |
+| Unit tests | 199 | ✅ Passing |
+| Integration tests | 87 | ✅ Passing (real PostgreSQL) |
+| **Total** | **199+** | ✅ **CI Verified** |
 
 CI runs on Python 3.11, 3.12, 3.13, and 3.14.
 
@@ -220,10 +275,32 @@ CI runs on Python 3.11, 3.12, 3.13, and 3.14.
 TacticFoundry/
 ├── src/tacticfoundry/         # Python package
 │   ├── api/                   # FastAPI routes & dependencies
+│   │   ├── v1/
+│   │   │   ├── auth.py             # Authentication endpoints
+│   │   │   ├── detection_rules.py  # Detection rule CRUD + evaluate
+│   │   │   ├── detection_rule_schemas.py
+│   │   │   ├── events.py           # Event ingestion endpoints
+│   │   │   ├── event_schemas.py
+│   │   │   ├── adversary.py        # Adversary simulation API
+│   │   │   ├── sigma.py            # Sigma rule import API
+│   │   │   └── connectors.py       # SIEM connector API
+│   │   └── app.py              # FastAPI application
 │   ├── auth/                  # Authentication, rate limiting, sessions
+│   ├── connectors/            # SIEM adapter implementations
+│   │   └── splunk.py           # Splunk HEC connector
 │   ├── core/                  # Configuration, permissions
 │   ├── db/                    # SQLAlchemy models, session management
+│   │   └── models/
+│   │       ├── event.py         # Event, EventMapping, Outbox models
+│   │       └── detection_rule.py # DetectionRule model
+│   ├── detection/             # Detection engine
+│   │   ├── sigma.py            # Sigma rule converter
+│   │   ├── evaluator.py        # Detection rule evaluation engine
+│   │   └── adversary.py        # Adversary simulation engine
 │   ├── ingest/                # Event ingestion & normalization (M4)
+│   │   ├── normalizer.py       # NormalizationService
+│   │   ├── mitre.py            # MITRE ATT&CK enrichment
+│   │   └── outbox_consumer.py  # OutboxPublisher
 │   └── cli.py                 # Command-line interface
 ├── tests/                     # Test suite
 │   ├── unit/                  # Unit tests (no database required)
@@ -235,9 +312,10 @@ TacticFoundry/
 ├── alembic/                   # Database migrations
 ├── detection-content/         # Sigma YAML and SIEM rule content
 ├── playbooks/                 # Declarative investigation playbooks
-├── connectors/                # SIEM adapter implementations
 ├── synthetic-lab-fixtures/    # Redacted telemetry for testing
-├── docker-compose.yml         # Local PostgreSQL service
+├── docker-compose.yml         # Local PostgreSQL + application
+├── Dockerfile                 # Multi-stage production Dockerfile
+├── .dockerignore              # Docker exclusions
 ├── pyproject.toml             # Project configuration
 └── README.md                  # This file
 ```

@@ -1,88 +1,292 @@
-# TacticFoundry
+# 🛡️ TacticFoundry
 
-Open-source Detection Engineering, SIEM Integration and Security Response Playbook Platform.
+**Open-Source Detection Engineering, SIEM Integration & Security Response Playbook Platform**
 
-TacticFoundry helps cybersecurity teams develop, validate, deploy and manage security detections and incident investigation workflows. It integrates with existing SIEM systems rather than replacing them.
+TacticFoundry helps cybersecurity teams develop, validate, deploy, and manage security detections and incident investigation workflows. It integrates with existing SIEM systems rather than replacing them — building on your current investments while adding structured detection lifecycle management.
 
-## Status
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688.svg)](https://fastapi.tiangolo.com/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15+-4169E1.svg)](https://www.postgresql.org/)
+[![SQLAlchemy 2.x](https://img.shields.io/badge/SQLAlchemy-2.x-D71E00.svg)](https://www.sqlalchemy.org/)
+[![Alembic](https://img.shields.io/badge/Alembic-Migrations-gray.svg)](https://alembic.sqlalchemy.org/)
+[![pytest](https://img.shields.io/badge/pytest-Testing-blue.svg)](https://pytest.org/)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
+[![M3.2.2 CI: Passing](https://img.shields.io/badge/CI-M3.2.2%20Passing-green.svg)](https://github.com/SadashivPole/TacticFoundry/actions)
 
-Early development. First implementation milestone (M2 repository foundation) complete. See `docs/ROADMAP.md` and `docs/PROJECT_STATUS.md` for current status.
+---
 
-## Core principles
+## 📖 Overview
 
-- **Detection-as-Code:** rules live in Git, validated before deployment.
-- **Alerts only, never auto-block:** response actions require explicit human approval.
-- **No fabricated results:** every capability shows its real verification status (implemented / unit-tested / integration-tested / lab-validated / SIEM-verified / production-deployed).
-- **Stdlib-first, minimal dependencies:** avoid unnecessary abstractions.
+**TacticFoundry** is a detection engineering platform designed for modern SOC teams. It provides the infrastructure to author, test, rotate, and manage security detections across your environment while maintaining strict security boundaries and auditability.
 
-## Supported audiences
+### What it does
 
-- SOC analysts L1, L2, L3
-- Detection engineers
-- Threat hunters
-- Security researchers
-- Incident responders
-- Security administrators
-- SOC managers
+| Capability | Description |
+|------------|-------------|
+| 🔐 **Secure Authentication** | Cookie + Bearer session management with CSRF protection, Argon2id password hashing, and RBAC |
+| 🔄 **CSRF Token Rotation** | Atomic, concurrent-safe token rotation with PostgreSQL row-lock contention proof |
+| 🛡️ **Rate Limiting** | Per-IP and per-account buckets with lockout, exponential backoff, and transactional consistency |
+| 📋 **RBAC** | 9 granular roles with deny-by-default permissions, org-scoped assignments |
+| 📊 **Audit Logging** | Immutable security event tracking for authz, detection changes, and response actions |
+| 🔌 **Modular Architecture** | 13 planned modules (A–M) covering ingestion, detection, response, and reporting |
 
-## Planned modules
+### Current Status
 
-| Module | Purpose |
-|--------|---------|
-| A | Detection Content Factory — rule library, Sigma support, MITRE ATT&CK mapping |
-| B | Detection Validation Engine — YAML/Sigma schema, positive/negative fixtures |
-| C | Detection-as-Code CI/CD — GitHub Actions validation and staged deployment |
-| D | Adversary Simulation — Atomic Red Team, Stratus Red Team (isolated lab only) |
-| E | Telemetry Ingestion & Normalization — OCSF-aligned event model |
-| F | Multi-SIEM Connector Framework — Splunk, Sentinel, Wazuh, Elastic, QRadar |
-| G | Detection & Correlation Engine — auth, Windows, network, cloud, endpoint |
-| H | Alert & Incident Management — JSON alerts, incident lifecycle |
-| I | Security Response Playbook Engine — declarative, version-controlled playbooks |
-| J | Controlled Response Automation — approval-gated actions |
-| K | Threat Intelligence — IOC enrichment, VirusTotal/AbuseIPDB optional |
-| L | AI-Assisted Investigation — optional, human-reviewed |
-| M | SOC Analytics & Reporting — detection coverage, alert trends |
+| Milestone | Status | Description |
+|-----------|--------|-------------|
+| M0–M3.2.2 | ✅ Complete | Foundation, authentication, CSRF rotation, rate limiting, RBAC, concurrency-safe concurrency tests |
+| M3.2.2 CI | ✅ Passing | 94 tests (30 unit + 64 integration) across Python 3.11–3.14 |
+| M4 | 🚧 In Progress | Event ingestion & normalization (OCSF-aligned event model, MITRE ATT&CK enrichment) |
 
-## Getting started
+---
+
+## 🚀 Quick Start
+
+### Prerequisites
+
+- Python 3.11 or higher
+- PostgreSQL 15+
+- pip
+
+### Installation
 
 ```bash
-# Clone
+# Clone the repository
 git clone https://github.com/SadashivPole/TacticFoundry.git
 cd TacticFoundry
 
-# Create virtual environment
+# Create and activate a virtual environment
 python -m venv .venv
-source .venv/bin/activate   # Linux/macOS
-# .venv\Scripts\activate    # Windows
 
-# Install in editable mode with test dependencies
+# Linux/macOS:
+source .venv/bin/activate
+
+# Windows:
+.venv\Scripts\activate
+
+# Install the package with test dependencies
 pip install -e ".[test]"
 
-# Run tests
+# Run database migrations
+alembic upgrade head
+
+# Run the test suite
 pytest
 ```
 
-## Repository structure
+### Running the Application
 
-```
-src/tacticfoundry/      # Python package (api, core, detection, ingest, connectors, ...)
-tests/                  # Unit, integration tests and fixtures
-docs/                   # Architecture, security, testing, roadmap, status
-detection-content/      # Sigma YAML and native SIEM rule content
-playbooks/              # Declarative investigation playbooks
-connectors/             # SIEM adapter implementations
-ci-workflows/           # GitHub Actions pipelines
-synthetic-lab-fixtures/ # Redacted/synthetic telemetry for testing
+```bash
+# Start the development server
+uvicorn tacticfoundry.api.app:app --reload --host 0.0.0.0 --port 8000
+
+# Access the API documentation
+# Open http://localhost:8000/docs in your browser
 ```
 
-## Security
+---
 
-See `SECURITY.md` for responsible disclosure and supported versions. Never commit API keys, tokens, or lab credentials.
+## 🏗️ Architecture
 
-## License
+TacticFoundry follows a modular, defense-in-depth architecture.
 
-Apache-2.0. See `LICENSE`.
+### Baseline Stack
 
-## Attribution
+| Layer | Technology |
+|-------|------------|
+| **API Framework** | FastAPI + Pydantic v2 |
+| **Database** | PostgreSQL 15+ (migrations via Alembic) |
+| **ORM** | SQLAlchemy 2.x |
+| **Password Hashing** | Argon2id (via passlib) |
+| **Session Tokens** | HMAC-SHA256 with pepper |
+| **Testing** | pytest (unit + integration against real PostgreSQL) |
+| **CI/CD** | GitHub Actions (Python 3.11–3.14 matrix) |
+
+### Module Roadmap (A–M)
+
+| Module | Name | Status |
+|--------|------|--------|
+| A | Detection Content Factory | Planned |
+| B | Detection Validation Engine | Planned |
+| C | Detection-as-Code CI/CD | Planned |
+| D | Adversary Simulation | Planned |
+| E | Telemetry Ingestion & Normalization | In Progress (M4) |
+| F | Multi-SIEM Connector Framework | Planned |
+| G | Detection & Correlation Engine | Planned |
+| H | Alert & Incident Management | Planned |
+| I | Security Response Playbook Engine | Planned |
+| J | Controlled Response Automation | Planned |
+| K | Threat Intelligence | Planned |
+| L | AI-Assisted Investigation | Planned |
+| M | SOC Analytics & Reporting | Planned |
+
+---
+
+## 🔐 Security Features
+
+### Authentication
+- Session cookie + Bearer token support with unambiguous credential selection
+- Ambiguous credentials (both present) rejected with HTTP 401
+- Malformed Bearer headers never bypass cookie CSRF validation
+
+### CSRF Protection
+- Synchronizer-token pattern with per-session HMAC-SHA256 digests
+- Required for POST/PUT/PATCH/DELETE on cookie-authenticated requests
+- Bearer-token authentication is CSRF-exempt
+- Origin/Referer validation with trusted-origin enforcement
+
+### Rate Limiting
+- Separate buckets per source IP and per account identifier
+- Combined IP+account bucket for correlated threat detection
+- Atomic PostgreSQL transactions for bucket updates
+- Consistent lock ordering prevents deadlocks
+- Time-bounded lockout with automatic recovery
+
+### Authorization
+- Deny-by-default permission model
+- 9 seed roles with org-scoped assignments
+- Self-escalation prevention
+- Role-grant validation in the same transaction as assignment
+
+---
+
+## 📡 API Endpoints
+
+### Authentication
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/v1/auth/login` | Authenticate and create session |
+| `POST` | `/api/v1/auth/logout` | Revoke session |
+| `GET` | `/api/v1/auth/me` | Get current user info |
+| `POST` | `/api/v1/auth/password/change` | Change password |
+| `POST` | `/api/v1/auth/csrf-token` | Rotate CSRF token (atomic) |
+
+### Events (M4 — In Progress)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/v1/events` | Ingest a single security event |
+| `POST` | `/api/v1/events/batch` | Ingest multiple events (transactional) |
+| `GET` | `/api/v1/events/{event_id}` | Retrieve a specific event |
+| `GET` | `/api/v1/events` | List events with filtering |
+| `POST` | `/api/v1/events/mappings` | Create/update event normalization mapping |
+| `POST` | `/api/v1/events/normalize` | Normalize pending events with MITRE ATT&CK enrichment |
+| `GET` | `/api/v1/events/outbox` | List durable outbox entries |
+| `POST` | `/api/v1/events/outbox/publish` | Publish due outbox entries with retry logic |
+
+### Health
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/health` | Service health check |
+| `GET` | `/` | Service info |
+
+---
+
+## 🧪 Testing
+
+TacticFoundry uses pytest with a PostgreSQL integration test database. All integration tests run against a real PostgreSQL service.
+
+```bash
+# Run all tests
+pytest
+
+# Run unit tests only
+pytest tests/unit/
+
+# Run integration tests only
+pytest tests/integration/
+
+# Run with coverage
+pytest --cov=tacticfoundry --cov-report=html
+```
+
+### Test Coverage (M3.2.2)
+
+| Type | Count | Status |
+|------|-------|--------|
+| Unit tests | 30 | ✅ Passing |
+| Integration tests | 64 | ✅ Passing (real PostgreSQL) |
+| **Total** | **94** | ✅ **CI Verified** |
+
+CI runs on Python 3.11, 3.12, 3.13, and 3.14.
+
+---
+
+## 📁 Repository Structure
+
+```
+TacticFoundry/
+├── src/tacticfoundry/         # Python package
+│   ├── api/                   # FastAPI routes & dependencies
+│   ├── auth/                  # Authentication, rate limiting, sessions
+│   ├── core/                  # Configuration, permissions
+│   ├── db/                    # SQLAlchemy models, session management
+│   ├── ingest/                # Event ingestion & normalization (M4)
+│   └── cli.py                 # Command-line interface
+├── tests/                     # Test suite
+│   ├── unit/                  # Unit tests (no database required)
+│   └── integration/           # Integration tests (real PostgreSQL)
+├── docs/                      # Documentation
+│   ├── ARCHITECTURE.md        # System architecture
+│   ├── PROJECT_STATUS.md      # Milestone tracking
+│   └── SECURITY.md            # Security policy & disclosure
+├── alembic/                   # Database migrations
+├── detection-content/         # Sigma YAML and SIEM rule content
+├── playbooks/                 # Declarative investigation playbooks
+├── connectors/                # SIEM adapter implementations
+├── synthetic-lab-fixtures/    # Redacted telemetry for testing
+├── docker-compose.yml         # Local PostgreSQL service
+├── pyproject.toml             # Project configuration
+└── README.md                  # This file
+```
+
+---
+
+## 🤝 Contributing
+
+We welcome contributions! Please see `CONTRIBUTING.md` for details on:
+
+- Setting up your development environment
+- Coding standards and style
+- Submitting pull requests
+- Reporting bugs and security issues
+
+### Development Workflow
+
+1. Fork the repository
+2. Create a feature branch (`git checkout -b feature/your-feature`)
+3. Make your changes with tests
+4. Run the test suite (`pytest`)
+5. Submit a pull request
+
+---
+
+## 📄 License
+
+TacticFoundry is licensed under the Apache-2.0 License. See `LICENSE` for details.
+
+---
+
+## 🔒 Security
+
+Please disclose security vulnerabilities responsibly. See `SECURITY.md` for our security policy and supported versions.
+
+**Never commit API keys, tokens, or lab credentials.** All secrets should be managed via environment variables or a secrets manager.
+
+---
+
+## 🙏 Attribution
 
 Third-party research references (SigmaHQ/sigma, pySigma, Atomic Red Team, Stratus Red Team, Elastic detection-rules, Splunk security_content) are used for research and architectural guidance only. Their licenses and attribution requirements are preserved where components are reused. TacticFoundry is an independently named product and is not affiliated with those projects.
+
+---
+
+<div align="center">
+
+**Built with ❤️ for the detection engineering community**
+
+[Star this repo](https://github.com/SadashivPole/TacticFoundry/stargazers) • [Fork it](https://github.com/SadashivPole/TacticFoundry/fork) • [File an issue](https://github.com/SadashivPole/TacticFoundry/issues)
+
+</div>

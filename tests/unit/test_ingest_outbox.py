@@ -27,6 +27,12 @@ class _FakeQuery:
 
     def filter(self, *args, **kwargs):
         self._filters.append((args, kwargs))
+        # Apply simple in-memory filtering for is_active
+        if 'is_active' in kwargs:
+            val = kwargs['is_active']
+            if hasattr(val, 'args') and len(val.args) > 1:
+                active_val = val.args[1]
+                self._entries = [e for e in self._entries if e.is_active == active_val]
         return self
 
     def order_by(self, *args, **kwargs):
@@ -48,7 +54,6 @@ class _FakeQuery:
         # Apply simple in-memory filtering for pending status
         results = list(self._entries)
         for args, kwargs in self._filters:
-            # Very basic filter simulation: check status == 'pending'
             for k, v in kwargs.items():
                 if k == "status":
                     results = [e for e in results if e.status == v]

@@ -34,11 +34,16 @@ M5 Stage 1 — Detection rule model + CRUD API — In progress
   - Task 6: Alembic migration b7d3f1a9c2e4 — events, event_mappings, outbox tables
   - Task 7: 88 tests (unit + integration), CI passing on Python 3.11-3.14
 
-## In progress
-- M5 Stage 6 — Deployment — Starting
+## Completed
+- M5 Stage 1 — Detection rule model + CRUD API — COMPLETE
+- M5 Stage 2 — Sigma rule conversion engine — COMPLETE
+- M5 Stage 3 — Detection rule test engine — COMPLETE
+- M5 Stage 4 — Adversary simulation — COMPLETE
+- M5 Stage 5 — First SIEM connector (Splunk HEC) — COMPLETE
+- M5 Stage 6 — Deployment (Docker, docker-compose, health checks) — COMPLETE
 
 ## Next task
-M5 Stage 6 — Deployment (Docker, docker-compose, health checks, production config)
+M6 — Detection lifecycle completion (rule versioning, Sigma conversion rules engine, deployment automation)
 
 ## Git commits
 - M2: `0375ad7d4f2d3b0d9eba6ed8ddb2f46be074ecfa` (main)

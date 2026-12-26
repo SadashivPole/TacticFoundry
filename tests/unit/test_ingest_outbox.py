@@ -60,6 +60,9 @@ class _FakeQuery:
                 if hasattr(arg, 'right') and hasattr(arg, 'left'):
                     # SQLAlchemy column expression like Outbox.status == "pending"
                     col_value = arg.right
+                    # SQLAlchemy wraps values in BindParameter - extract .value
+                    if hasattr(col_value, 'value'):
+                        col_value = col_value.value
                     col_name = getattr(arg.left, 'name', None) or str(arg.left)
                     # Handle col_name with table prefix (e.g., "outbox.status")
                     status_match = col_name == 'status' or col_name.endswith('.status')

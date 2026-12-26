@@ -3,7 +3,7 @@
 Updated after each milestone. Never fabricate progress.
 
 ## Current milestone
-M3.2.2 — Security finalization and concurrency validation — Merged into main
+M5 Stage 1 — Detection rule model + CRUD API — In progress
 
 ## Completed
 - M0: Environment and GitHub audit
@@ -25,12 +25,20 @@ M3.2.2 — Security finalization and concurrency validation — Merged into main
   - Task 8: Complete test suite — 30 unit + 64 integration = 94 tests, all CI-verified
   - Task 9: PR #2 updated with correct commit SHA, CI URL, test totals
   - Task 10: All documentation updated
+- M4 — Event ingestion and normalization — COMPLETE — Merged into main (PR #3)
+  - Task 1: Event model (Event, EventMapping, Outbox) — OCSF-aligned
+  - Task 2: Event ingestion API — 8 endpoints (ingest, batch, get, list, mappings, normalize, outbox)
+  - Task 3: Normalization layer — field mapping, transforms, OCSF conversion
+  - Task 4: MITRE ATT&CK enrichment
+  - Task 5: Durable outbox consumer — retry publisher with dead-lettering
+  - Task 6: Alembic migration b7d3f1a9c2e4 — events, event_mappings, outbox tables
+  - Task 7: 88 tests (unit + integration), CI passing on Python 3.11-3.14
 
 ## In progress
-- M4 — Event ingestion and normalization (STARTED — PR #2 merged)
+- M5 Stage 1 — Detection rule model + CRUD API (Module C: Detection-as-Code CI/CD)
 
 ## Next task
-M4 — Event ingestion and normalization
+M5 Stage 1 — Detection rule model + CRUD API
 
 ## Git commits
 - M2: `0375ad7d4f2d3b0d9eba6ed8ddb2f46be074ecfa` (main)
@@ -44,14 +52,16 @@ M4 — Event ingestion and normalization
 ## Pull requests
 - PR #1: https://github.com/SadashivPole/TacticFoundry/pull/1 (already merged into main)
 - PR #2: https://github.com/SadashivPole/TacticFoundry/pull/2 (MERGED into main — contains M3.2 + M3.2.1 + M3.2.2)
+- PR #3: https://github.com/SadashivPole/TacticFoundry/pull/3 (MERGED into main — contains M4 event ingestion)
 
 ## CI results
 - M3.2.2 CI: https://github.com/SadashivPole/TacticFoundry/actions/runs/51509392997 — SUCCESS (all 4 Python versions: 3.11, 3.12, 3.13, 3.14)
+- M4 CI: https://github.com/SadashivPole/TacticFoundry/actions/runs/51921847102 — SUCCESS (all 4 Python versions: 3.11, 3.12, 3.13, 3.14)
 
 ## Test results
-- Unit: 30 passed (tests/unit/)
-- Integration: 64 passed against real PostgreSQL on CI (tests/integration/)
-- Total: 94 tests passing
+- Unit: 30 + 56 = 86 passed (tests/unit/)
+- Integration: 64 + 23 = 87 passed against real PostgreSQL on CI (tests/integration/)
+- Total: 173 tests passing
 
 ## Security issues corrected (M3.2.2)
 1. CSRF authentication-source confusion — cookie vs Bearer decision was inconsistent → authoritative decision, ambiguous credentials rejected

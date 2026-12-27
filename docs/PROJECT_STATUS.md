@@ -41,9 +41,10 @@ M5 Stage 1 — Detection rule model + CRUD API — In progress
 - M5 Stage 4 — Adversary simulation — COMPLETE
 - M5 Stage 5 — First SIEM connector (Splunk HEC) — COMPLETE
 - M5 Stage 6 — Deployment (Docker, docker-compose, health checks) — COMPLETE
+- Modules A, B, G (Content Factory, Validation Engine, Correlation Engine) — COMPLETE
 
 ## Next task
-M6 — Detection lifecycle completion (rule versioning, Sigma conversion rules engine, deployment automation)
+M6 — Detection lifecycle completion & remaining modules (Alerts, Playbooks, Incidents)
 
 ## Git commits
 - M2: `0375ad7d4f2d3b0d9eba6ed8ddb2f46be074ecfa` (main)

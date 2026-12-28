@@ -185,6 +185,20 @@ def _canonicalize(value: Any) -> Any:
     return value
 
 
+def _jsonify(value: Any) -> Any:
+    """Convert a canonicalized value back to a JSON-serializable form.
+
+    frozenset -> sorted list of [key, value] pairs
+    tuple -> list
+    scalars -> as-is
+    """
+    if isinstance(value, frozenset):
+        return [[k, _jsonify(v)] for k, v in sorted(value)]
+    if isinstance(value, tuple):
+        return [_jsonify(v) for v in value]
+    return value
+
+
 def _group_key(event: dict[str, Any], group_by_fields: list[str]) -> tuple:
     """Compute a grouping key for an event based on the specified fields.
 
@@ -255,6 +269,10 @@ class CorrelationRule:
         self.references = references or []
         self.is_enabled = is_enabled
         self.match_any = match_any
+        if len(self.sequence) > MAX_SEQUENCE_STEPS:
+            raise ValueError(
+                f"Sequence has {len(self.sequence)} steps, exceeding the hard limit of {MAX_SEQUENCE_STEPS}"
+            )
 
     def _match_sequence_in_window(
         self,
@@ -286,8 +304,18 @@ class CorrelationRule:
         n_steps = len(self.sequence)
         n_events = len(window_events)
 
+        # Operation budget to prevent quadratic/exponential blowup
+        operations = 0
+
         def backtrack(step_idx: int, event_idx: int, matched: list[dict[str, Any]]) -> bool:
-            """Try to match steps[step_idx:] starting from events[event_idx:]."""
+            nonlocal operations
+            operations += 1
+            if operations > MAX_MATCH_OPERATIONS:
+                raise ValueError(
+                    f"Match operation budget exceeded ({MAX_MATCH_OPERATIONS} operations); "
+                    "sequence or event window too complex"
+                )
+
             if step_idx >= n_steps:
                 # All steps processed - must have matched at least one
                 return len(matched) > 0
@@ -439,11 +467,11 @@ class CorrelationRule:
                     if real_match_times:
                         span = (max(real_match_times) - min(real_match_times)).total_seconds()
                         result["evidence"]["match_window_seconds"] = span
-                    result["evidence"]["matched_group"] = (
-                        list(group_key) if self.group_by_fields else "ungrouped"
-                    )
-                    result["evidence"]["steps_matched"] = len(self.sequence)
-                    return result
+                result["evidence"]["matched_group"] = (
+                    _jsonify(group_key) if self.group_by_fields else "ungrouped"
+                )
+                result["evidence"]["steps_matched"] = len(matched_events)
+                return result
 
         return result
 
@@ -463,6 +491,8 @@ def correlate_events(
 MAX_REQUEST_EVENTS = 50000  # Hard cap on events in a single evaluate call
 MAX_AGGREGATE_EVENTS = 100000  # Hard cap on aggregate events across all rules
 MAX_RULES_PER_REQUEST = 100  # Hard cap on rules evaluated per request
+MAX_SEQUENCE_STEPS = 50  # Hard cap on correlation sequence steps
+MAX_MATCH_OPERATIONS = 1000000  # Hard cap on match operations per rule evaluation
 
 
 def check_event_limits(event_count: int, rule_count: int) -> None:
@@ -493,5 +523,7 @@ __all__ = [
     "MAX_REQUEST_EVENTS",
     "MAX_AGGREGATE_EVENTS",
     "MAX_RULES_PER_REQUEST",
+    "MAX_SEQUENCE_STEPS",
+    "MAX_MATCH_OPERATIONS",
     "check_event_limits",
 ]

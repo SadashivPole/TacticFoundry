@@ -9,7 +9,9 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Annotated, Any
+from uuid import UUID
 
+from tacticfoundry.detection.correlation import MAX_RULES_PER_REQUEST
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 
@@ -97,6 +99,18 @@ class CorrelationRuleUpdate(BaseModel):
     references: list[str] | None = Field(default=None)
     is_enabled: bool | None = Field(default=None)
 
+    @field_validator("sequence")
+    @classmethod
+    def _require_at_least_one_required_step(cls, v):
+        """Ensure at least one step is required when sequence is provided."""
+        if v is None:
+            return v
+        if not v:
+            raise ValueError("Sequence must contain at least one step")
+        if not any(step.required for step in v):
+            raise ValueError("Sequence must contain at least one required step")
+        return v
+
 
 class CorrelationRuleResponse(BaseModel):
     """Full correlation rule response."""
@@ -141,7 +155,9 @@ class CorrelationEvaluateRequest(BaseModel):
         max_length=50000,  # Schema-level cap aligned with MAX_REQUEST_EVENTS
     )
     rule_ids: list[str] | None = Field(
-        default=None, description="Optional list of rule IDs to evaluate (all enabled rules if omitted)"
+        default=None,
+        description="Optional list of rule IDs to evaluate (all enabled rules if omitted)",
+        max_length=MAX_RULES_PER_REQUEST,  # Schema-level cap aligned with MAX_RULES_PER_REQUEST
     )
 
 

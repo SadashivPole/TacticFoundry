@@ -12,7 +12,6 @@ import pytest
 from tacticfoundry.api.app import app
 from tacticfoundry.db.models import DetectionRule
 from tacticfoundry.db.models.base import utc_now
-from tacticfoundry.db.session import create_session
 from tacticfoundry.tests.conftest import _make_user_and_session
 
 

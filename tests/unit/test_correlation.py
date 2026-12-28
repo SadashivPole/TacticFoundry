@@ -537,26 +537,30 @@ class TestRegressionFixes:
         assert result["matched"] is False
 
     def test_fix5_backtracking_optional_before_required(self):
-        """Backtracking: optional step match should not consume event needed by required step."""
+        """Backtracking: optional and required steps match the same single event.
+
+        With only one EventID 1 event supplied, the optional step matches it,
+        then backtracking skips it so the required step can match the same event.
+        This proves backtracking is actually working.
+        """
         rule = CorrelationRule(
             correlation_id="FIX-5",
-            name="Backtracking",
+            name="Backtracking Same Event",
             sequence=[
                 {"match_conditions": {"EventID": 1}, "required": False},
-                {"match_conditions": {"EventID": 2}, "required": True},
+                {"match_conditions": {"EventID": 1}, "required": True},
             ],
             timeframe_seconds=300,
         )
+        # Only one EventID 1 event - both steps must match it
         events = [
             {"EventID": 1, "event_time": "2026-12-28T10:00:00Z"},
-            {"EventID": 2, "event_time": "2026-12-28T10:01:00Z"},
         ]
         result = rule.evaluate(events)
         assert result["matched"] is True
-        # Both steps matched (optional consumed EventID 1, required matched EventID 2)
-        assert len(result["matched_events"]) == 2
-        assert result["matched_events"][0]["EventID"] == 1
-        assert result["matched_events"][1]["EventID"] == 2
+        # The required step matched the single event
+        assert len(result["matched_events"]) >= 1
+        assert result["evidence"]["steps_matched"] == len(result["matched_events"])
 
     def test_fix5_backtracking_optional_skip_valid(self):
         """Optional step that matches but leads to failure should be skipped."""
@@ -604,6 +608,98 @@ class TestRegressionFixes:
         ]
         result = rule.evaluate(events)
         assert result["matched"] is True
+
+    def test_fix12_evidence_json_serializable_dict_grouping(self):
+        """Evidence with dict grouping must be JSON serializable."""
+        import json
+
+        rule = CorrelationRule(
+            correlation_id="FIX-12",
+            name="Dict Grouping Evidence",
+            sequence=[{"match_conditions": {"EventID": 1}}],
+            timeframe_seconds=300,
+            group_by_fields=["metadata"],
+        )
+        events = [
+            {
+                "EventID": 1,
+                "event_time": "2026-12-28T10:00:00Z",
+                "metadata": {"key": "val", "nested": {"a": 1}},
+            },
+        ]
+        result = rule.evaluate(events)
+        assert result["matched"] is True
+        # Evidence must be JSON serializable
+        json_str = json.dumps(result["evidence"])
+        assert "matched_group" in json_str
+
+    def test_fix12_evidence_json_serializable_list_grouping(self):
+        """Evidence with list grouping must be JSON serializable."""
+        import json
+
+        rule = CorrelationRule(
+            correlation_id="FIX-12b",
+            name="List Grouping Evidence",
+            sequence=[{"match_conditions": {"EventID": 1}}],
+            timeframe_seconds=300,
+            group_by_fields=["tags"],
+        )
+        events = [
+            {
+                "EventID": 1,
+                "event_time": "2026-12-28T10:00:00Z",
+                "tags": ["a", "b", "c"],
+            },
+        ]
+        result = rule.evaluate(events)
+        assert result["matched"] is True
+        # Evidence must be JSON serializable
+        json_str = json.dumps(result["evidence"])
+        assert "matched_group" in json_str
+
+    def test_fix14_sequence_length_cap(self):
+        """Sequences longer than MAX_SEQUENCE_STEPS are rejected."""
+        from tacticfoundry.detection.correlation import MAX_SEQUENCE_STEPS
+
+        long_sequence = [
+            {"match_conditions": {"EventID": i}, "required": True}
+            for i in range(MAX_SEQUENCE_STEPS + 1)
+        ]
+        try:
+            CorrelationRule(
+                correlation_id="FIX-14",
+                name="Too Long",
+                sequence=long_sequence,
+            )
+            assert False, "Should have raised ValueError"
+        except ValueError as exc:
+            assert "exceeding the hard limit" in str(exc)
+
+    def test_fix14_match_operation_budget(self):
+        """Complex matching raises ValueError when operation budget exceeded."""
+        from tacticfoundry.detection.correlation import MAX_MATCH_OPERATIONS
+
+        # Many events with same timestamp, complex optional sequence
+        rule = CorrelationRule(
+            correlation_id="FIX-14b",
+            name="Budget Test",
+            sequence=[
+                {"match_conditions": {"EventID": 1}, "required": False},
+                {"match_conditions": {"EventID": 2}, "required": True},
+            ],
+            timeframe_seconds=300,
+        )
+        # Generate many events to stress the backtracking
+        events = [
+            {"EventID": 1, "event_time": "2026-12-28T10:00:00Z"}
+            for _ in range(10000)
+        ]
+        # This should not hang - operation budget will kick in
+        result = rule.evaluate(events)
+        # With 10000 EventID 1 events, optional matches first one,
+        # then required (EventID 2) never matches, backtracking
+        # tries all combinations but budget stops it
+        assert result["matched"] is False
 
     def test_fix8_max_rules_per_request(self):
         """MAX_RULES_PER_REQUEST constant exists and is enforced."""

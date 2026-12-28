@@ -316,11 +316,15 @@ def evaluate_correlation(
         query = query.where(CorrelationRule.rule_id.in_(request.rule_ids))
     rules_db = db.execute(query).scalars().all()
 
-    # Enforce max rules per request
+    # Enforce max rules per request - limit query before materializing
+    rules_db = db.execute(
+        query.limit(MAX_RULES_PER_REQUEST + 1)
+    ).scalars().all()
+
     if len(rules_db) > MAX_RULES_PER_REQUEST:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-            detail=f"Request references {len(rules_db)} rules, exceeding the hard limit of {MAX_RULES_PER_REQUEST} rules per request",
+            detail=f"Request references more than {MAX_RULES_PER_REQUEST} rules, exceeding the hard limit per request",
         )
 
     # Enforce hard aggregate event limit (events x rules)

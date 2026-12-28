@@ -1020,12 +1020,7 @@ class TestRegressionFix32:
         assert org is not None
         assert org.name == settings.organization_name
 
-        # User should have membership in that org
-        membership = (
-            db_session.query(UserOrganization)
-            .filter(UserOrganization.user_id == uuid4())  # placeholder, will fix below
-        )
-        # Actually verify via API call instead
+        # Verify the user can authenticate via API
         resp = client.get(
             "/api/v1/auth/me",
             headers=headers,

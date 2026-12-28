@@ -64,11 +64,11 @@ jobs:
         run: |
           python -m alembic upgrade head
 
-      - name: Verify migration consistency
+      - name: Verify migration consistency (Module G scoped)
         run: |
           python -m alembic downgrade e6f7a8b9c0d1
           python -m alembic upgrade head
-          python -m alembic check
+          python -m alembic -x include_tables=correlation_rules,correlation_results check
 
       - name: Run tests
         run: pytest

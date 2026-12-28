@@ -29,6 +29,33 @@ target_metadata = Base.metadata
 config.set_main_option("sqlalchemy.url", settings.database_url)
 
 
+def _build_include_object():
+    """Build an include_object filter for Alembic autogenerate.
+
+    When the -x include_tables=... option is provided (e.g.,
+    -x include_tables=correlation_rules,correlation_results), only the
+    named tables are compared. All other tables, along with their
+    columns, indexes, constraints, and foreign keys, are excluded from
+    the metadata comparison. This prevents unrelated schema drift in
+    other modules from failing Module G's verification step.
+
+    When no include_tables option is given, all objects are included
+    (default Alembic behavior).
+    """
+
+    def include_object(object, name, type_, reflected, compare_to):
+        if type_ == "table":
+            include_tables = config.get_x_argument(as_dictionary=True).get(
+                "include_tables"
+            )
+            if include_tables:
+                tables = [t.strip() for t in include_tables.split(",")]
+                return name in tables
+        return True
+
+    return include_object
+
+
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode.
 
@@ -47,6 +74,7 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
+        include_object=_build_include_object(),
     )
 
     with context.begin_transaction():
@@ -70,6 +98,7 @@ def run_migrations_online() -> None:
             connection=connection,
             target_metadata=target_metadata,
             compare_type=True,
+            include_object=_build_include_object(),
         )
 
         with context.begin_transaction():

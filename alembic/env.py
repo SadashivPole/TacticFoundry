@@ -43,14 +43,21 @@ def _build_include_object():
     (default Alembic behavior).
     """
 
+    include_tables_arg = context.get_x_argument(
+        as_dictionary=True
+    ).get("include_tables")
+
+    include_tables = None
+    if include_tables_arg:
+        include_tables = {
+            table.strip()
+            for table in include_tables_arg.split(",")
+            if table.strip()
+        }
+
     def include_object(object, name, type_, reflected, compare_to):
-        if type_ == "table":
-            include_tables = config.get_x_argument(as_dictionary=True).get(
-                "include_tables"
-            )
-            if include_tables:
-                tables = [t.strip() for t in include_tables.split(",")]
-                return name in tables
+        if type_ == "table" and include_tables is not None:
+            return name in include_tables
         return True
 
     return include_object

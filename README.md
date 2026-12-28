@@ -138,11 +138,11 @@ TacticFoundry follows a modular, defense-in-depth architecture.
 | F | Multi-SIEM Connector Framework | ✅ Started (Splunk HEC — M5 Stage 5) |
 | G | Detection & Correlation Engine | ✅ Complete |
 | H | Alert & Incident Management | ✅ Complete |
-| I | Security Response Playbook Engine | Planned |
-| J | Controlled Response Automation | Planned |
-| K | Threat Intelligence | Planned |
-| L | AI-Assisted Investigation | Planned |
-| M | SOC Analytics & Reporting | Planned |
+| I | Security Response Playbook Engine | ✅ Complete |
+| J | Controlled Response Automation | ✅ Complete |
+| K | Threat Intelligence | ✅ Complete |
+| L | AI-Assisted Investigation | ✅ Complete |
+| M | SOC Analytics & Reporting | ✅ Complete |
 
 ---
 
@@ -244,6 +244,53 @@ TacticFoundry follows a modular, defense-in-depth architecture.
 | `GET` | `/api/v1/incidents/{incident_id}` | Get a single incident |
 | `PUT` | `/api/v1/incidents/{incident_id}` | Update an incident |
 | `DELETE` | `/api/v1/incidents/{incident_id}` | Delete an incident |
+
+### Playbooks (Module I — Security Response Playbook Engine)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/v1/playbooks` | Create a playbook |
+| `GET` | `/api/v1/playbooks` | List playbooks with filtering |
+| `GET` | `/api/v1/playbooks/{playbook_id}` | Get a single playbook |
+| `PUT` | `/api/v1/playbooks/{playbook_id}` | Update a playbook |
+| `DELETE` | `/api/v1/playbooks/{playbook_id}` | Delete a playbook |
+
+### Response Actions (Module J — Controlled Response Automation)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/v1/response-actions` | Create a response action |
+| `GET` | `/api/v1/response-actions` | List response actions with filtering |
+| `GET` | `/api/v1/response-actions/{action_id}` | Get a single response action |
+| `PUT` | `/api/v1/response-actions/{action_id}` | Update a response action |
+| `DELETE` | `/api/v1/response-actions/{action_id}` | Delete a response action |
+
+### Threat Intelligence (Module K — Threat Intelligence)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/v1/threat-indicators` | Create a threat indicator |
+| `GET` | `/api/v1/threat-indicators` | List threat indicators with filtering |
+| `GET` | `/api/v1/threat-indicators/{indicator_id}` | Get a single threat indicator |
+| `PUT` | `/api/v1/threat-indicators/{indicator_id}` | Update a threat indicator |
+| `DELETE` | `/api/v1/threat-indicators/{indicator_id}` | Delete a threat indicator |
+
+### AI-Assisted Investigation (Module L — AI-Assisted Investigation)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/v1/ai-suggestions` | Create an AI suggestion |
+| `GET` | `/api/v1/ai-suggestions` | List AI suggestions with filtering |
+| `GET` | `/api/v1/ai-suggestions/{suggestion_id}` | Get a single AI suggestion |
+| `PUT` | `/api/v1/ai-suggestions/{suggestion_id}` | Update an AI suggestion |
+| `DELETE` | `/api/v1/ai-suggestions/{suggestion_id}` | Delete an AI suggestion |
+
+### SOC Analytics & Reporting (Module M — SOC Analytics & Reporting)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/v1/analytics/metrics` | SOC metrics (counts by severity, status, type) |
+| `GET` | `/api/v1/analytics/alerts/summary` | Recent alerts summary |
 
 ### Health
 

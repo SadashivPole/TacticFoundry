@@ -43,9 +43,10 @@ M5 Stage 1 — Detection rule model + CRUD API — In progress
 - M5 Stage 6 — Deployment (Docker, docker-compose, health checks) — COMPLETE
 - Modules A, B, G (Content Factory, Validation Engine, Correlation Engine) — COMPLETE
 - Module H (Alert & Incident Management) — COMPLETE
+- Modules I–M (Playbook Engine, Controlled Response, Threat Intel, AI Investigation, SOC Analytics) — COMPLETE
 
 ## Next task
-M6 — Remaining modules: Playbooks (I), Controlled Response (J), Threat Intelligence (K), AI-Assisted Investigation (L), SOC Analytics (M)
+All roadmap modules A–M complete — M15–M21 (Intelligence, AI, scale & release) remaining as future work
 
 ## Git commits
 - M2: `0375ad7d4f2d3b0d9eba6ed8ddb2f46be074ecfa` (main)

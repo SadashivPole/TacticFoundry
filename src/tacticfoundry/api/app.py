@@ -13,7 +13,21 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from tacticfoundry.api.v1 import adversary, alerts, auth, connectors, detection_rules, events, sigma, users
+from tacticfoundry.api.v1 import (
+    adversary,
+    alerts,
+    analytics,
+    ai,
+    auth,
+    connectors,
+    detection_rules,
+    events,
+    playbooks,
+    responses,
+    sigma,
+    threats,
+    users,
+)
 from tacticfoundry.core.config import settings
 
 app = FastAPI(
@@ -40,6 +54,11 @@ app.include_router(alerts.router, prefix="/api/v1")
 app.include_router(alerts.incident_router, prefix="/api/v1")
 app.include_router(connectors.router, prefix="/api/v1")
 app.include_router(sigma.router, prefix="/api/v1")
+app.include_router(playbooks.router, prefix="/api/v1")
+app.include_router(responses.router, prefix="/api/v1")
+app.include_router(threats.router, prefix="/api/v1")
+app.include_router(ai.router, prefix="/api/v1")
+app.include_router(analytics.router, prefix="/api/v1")
 
 
 @app.on_event("startup")

@@ -732,7 +732,7 @@ class TestCorrelationJsonbPersistence:
         assert resp.status_code == 200, f"Evaluate failed: {resp.text}"
         body = resp.json()
 
-        # Response evidence must be valid JSON (already serialized by FastAPI)
+        # Response evidence must be valid JSON
         assert body["matched_rules"] == 1
         result = body["results"][0]
         assert result["matched"] is True
@@ -741,6 +741,8 @@ class TestCorrelationJsonbPersistence:
         import json
         json_str = json.dumps(evidence)
         assert "matched_group" in json_str
+        # Verify the response evidence contains the original grouped values
+        assert evidence["matched_group"] == [["key", "val"], ["nested", [["a", 1]]]]
 
         # Retrieve the stored result through the results API
         list_resp = client.get("/api/v1/correlation/results", headers=headers)
@@ -756,6 +758,8 @@ class TestCorrelationJsonbPersistence:
         assert stored_evidence is not None
         # matched_group should be JSON-serializable list form, not frozenset
         json.dumps(stored_evidence)
+        # Verify stored evidence matches response evidence
+        assert stored_evidence["matched_group"] == evidence["matched_group"]
 
     def test_list_grouping_evidence_persistence(self, client, db_session, auth_headers):
         """Evidence with list grouping survives PostgreSQL JSONB persistence and retrieval."""
@@ -803,6 +807,8 @@ class TestCorrelationJsonbPersistence:
         import json
         json_str = json.dumps(evidence)
         assert "matched_group" in json_str
+        # Verify the response evidence contains the original grouped values
+        assert evidence["matched_group"] == [["a", "b", "c"]]
 
         # Retrieve the stored result through the results API
         list_resp = client.get("/api/v1/correlation/results", headers=headers)
@@ -817,6 +823,8 @@ class TestCorrelationJsonbPersistence:
         stored_evidence = stored["evidence"]
         assert stored_evidence is not None
         json.dumps(stored_evidence)
+        # Verify stored evidence matches response evidence
+        assert stored_evidence["matched_group"] == evidence["matched_group"]
 
     def test_list_correlation_results(self, client, db_session, auth_headers):
         """GET /api/v1/correlation/results lists stored results."""

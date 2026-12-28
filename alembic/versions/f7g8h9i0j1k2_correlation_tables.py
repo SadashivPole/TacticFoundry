@@ -41,7 +41,6 @@ def upgrade() -> None:
         sa.Column("is_enabled", sa.Boolean(), nullable=False, default=True),
         sa.Column("owner_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("rule_id"),
     )
     op.create_index("ix_correlation_rules_rule_id", "correlation_rules", ["rule_id"], unique=True)
     op.create_index("ix_correlation_rules_severity", "correlation_rules", ["severity"])

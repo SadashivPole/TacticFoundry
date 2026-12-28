@@ -503,6 +503,121 @@ class TestEventLimits:
         check_event_limits(1000, MAX_AGGREGATE_EVENTS // 1000)  # Should not raise
 
 
+class TestRegressionFixes:
+    """Regression tests for code review fixes #2-#8."""
+
+    def test_fix4_all_optional_sequence_rejected_by_schema(self):
+        """Schema must reject sequences without at least one required step."""
+        from tacticfoundry.api.v1.correlation_schemas import CorrelationRuleCreate
+        import pydantic
+
+        try:
+            CorrelationRuleCreate(
+                rule_id="FIX-4",
+                name="All Optional",
+                sequence=[
+                    {"step_id": "s1", "match_conditions": {"EventID": 1}, "required": False},
+                    {"step_id": "s2", "match_conditions": {"EventID": 2}, "required": False},
+                ],
+            )
+            assert False, "Should have raised ValidationError"
+        except pydantic.ValidationError as exc:
+            assert "required step" in str(exc).lower() or "at least one" in str(exc).lower()
+
+    def test_fix4_engine_rejects_empty_match(self):
+        """Engine must return matched=False when no step actually matches."""
+        rule = CorrelationRule(
+            correlation_id="FIX-4b",
+            name="No Match",
+            sequence=[
+                {"match_conditions": {"EventID": 999}, "required": True},
+            ],
+        )
+        result = rule.evaluate([{"EventID": 1, "event_time": "2026-12-28T10:00:00Z"}])
+        assert result["matched"] is False
+
+    def test_fix5_backtracking_optional_before_required(self):
+        """Backtracking: optional step match should not consume event needed by required step."""
+        rule = CorrelationRule(
+            correlation_id="FIX-5",
+            name="Backtracking",
+            sequence=[
+                {"match_conditions": {"EventID": 1}, "required": False},
+                {"match_conditions": {"EventID": 2}, "required": True},
+            ],
+            timeframe_seconds=300,
+        )
+        events = [
+            {"EventID": 1, "event_time": "2026-12-28T10:00:00Z"},
+            {"EventID": 2, "event_time": "2026-12-28T10:01:00Z"},
+        ]
+        result = rule.evaluate(events)
+        assert result["matched"] is True
+        # Both steps matched (optional consumed EventID 1, required matched EventID 2)
+        assert len(result["matched_events"]) == 2
+        assert result["matched_events"][0]["EventID"] == 1
+        assert result["matched_events"][1]["EventID"] == 2
+
+    def test_fix5_backtracking_optional_skip_valid(self):
+        """Optional step that matches but leads to failure should be skipped."""
+        rule = CorrelationRule(
+            correlation_id="FIX-5b",
+            name="Backtracking Skip",
+            sequence=[
+                {"match_conditions": {"EventID": 1}, "required": False},
+                {"match_conditions": {"EventID": 3}, "required": True},
+            ],
+            timeframe_seconds=300,
+        )
+        events = [
+            {"EventID": 1, "event_time": "2026-12-28T10:00:00Z"},
+        ]
+        result = rule.evaluate(events)
+        assert result["matched"] is False
+
+    def test_fix6_grouping_with_dict_value(self):
+        """Grouping with dict values should not raise TypeError."""
+        rule = CorrelationRule(
+            correlation_id="FIX-6",
+            name="Dict Grouping",
+            sequence=[{"match_conditions": {"EventID": 1}}],
+            timeframe_seconds=300,
+            group_by_fields=["metadata"],
+        )
+        events = [
+            {"EventID": 1, "event_time": "2026-12-28T10:00:00Z", "metadata": {"key": "val"}},
+        ]
+        result = rule.evaluate(events)
+        assert result["matched"] is True
+
+    def test_fix6_grouping_with_list_value(self):
+        """Grouping with list values should not raise TypeError."""
+        rule = CorrelationRule(
+            correlation_id="FIX-6b",
+            name="List Grouping",
+            sequence=[{"match_conditions": {"EventID": 1}}],
+            timeframe_seconds=300,
+            group_by_fields=["tags"],
+        )
+        events = [
+            {"EventID": 1, "event_time": "2026-12-28T10:00:00Z", "tags": ["a", "b"]},
+        ]
+        result = rule.evaluate(events)
+        assert result["matched"] is True
+
+    def test_fix8_max_rules_per_request(self):
+        """MAX_RULES_PER_REQUEST constant exists and is enforced."""
+        from tacticfoundry.detection.correlation import MAX_RULES_PER_REQUEST, check_event_limits
+
+        assert MAX_RULES_PER_REQUEST == 100
+
+        # MAX_RULES_PER_REQUEST is enforced at the API layer, not in check_event_limits
+        # check_event_limits checks aggregate events*rules, not rule count alone
+        check_event_limits(1, 100)  # 1*100 = 100, well under MAX_AGGREGATE_EVENTS
+
+
+
+
 class TestCorrelateEvents:
     """Tests for the multi-rule correlation helper."""
 

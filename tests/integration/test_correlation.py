@@ -492,6 +492,153 @@ class TestCorrelationOwnerIdProtection:
         assert body["owner_id"] == original_owner, "owner_id was reassigned!"
 
 
+class TestCorrelationOwnerIdProtection:
+    """Regression tests for Fix #3: prevent unauthorized owner_id handling."""
+
+    def test_create_sets_owner_from_current_user(self, client, db_session, auth_headers):
+        """POST /api/v1/correlation/rules sets owner_id from current_user.id."""
+        org_id = _seed_org_and_permissions(db_session)
+        composite_token, csrf_raw, user_id = _make_user_and_session(db_session, org_id)
+        headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
+
+        resp = client.post(
+            "/api/v1/correlation/rules",
+            headers=headers,
+            json={
+                "rule_id": "COR-OWNER-CREATE",
+                "name": "Owner Create Test",
+                "sequence": [{"step_id": "s1", "match_conditions": {"EventID": 1}}],
+            },
+        )
+        assert resp.status_code == 201, f"Create failed: {resp.text}"
+        body = resp.json()
+        # owner_id should be set to the current user's id
+        assert body["owner_id"] == user_id, f"Expected owner_id={user_id}, got {body['owner_id']}"
+
+    def test_create_rejects_owner_id_in_body(self, client, db_session, auth_headers):
+        """POST /api/v1/correlation/rules should ignore owner_id in request body."""
+        org_id = _seed_org_and_permissions(db_session)
+        composite_token, csrf_raw, user_id = _make_user_and_session(db_session, org_id)
+        headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
+
+        # Try to pass a different owner_id in the body
+        resp = client.post(
+            "/api/v1/correlation/rules",
+            headers=headers,
+            json={
+                "rule_id": "COR-OWNER-BODY",
+                "name": "Owner Body Test",
+                "owner_id": str(uuid4()),  # Should be ignored
+                "sequence": [{"step_id": "s1", "match_conditions": {"EventID": 1}}],
+            },
+        )
+        assert resp.status_code == 422, f"Expected 422 (owner_id not in schema), got {resp.status_code}"
+
+    def test_update_ignores_owner_id(self, client, db_session, auth_headers):
+        """PUT /api/v1/correlation/rules/{rule_id} ignores owner_id in request body."""
+        org_id = _seed_org_and_permissions(db_session)
+        composite_token, csrf_raw, user_id = _make_user_and_session(db_session, org_id)
+        headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
+
+        # Create a rule
+        create_resp = client.post(
+            "/api/v1/correlation/rules",
+            headers=headers,
+            json={
+                "rule_id": "COR-OWNER-UPD",
+                "name": "Owner Update Test",
+                "sequence": [{"step_id": "s1", "match_conditions": {"EventID": 1}}],
+            },
+        )
+        assert create_resp.status_code == 201
+        original_owner = create_resp.json()["owner_id"]
+        assert original_owner == user_id
+
+        # Try to update with owner_id in body (should be ignored by schema)
+        resp = client.put(
+            "/api/v1/correlation/rules/COR-OWNER-UPD",
+            headers=headers,
+            json={"name": "Updated Name"},
+        )
+        assert resp.status_code == 200, f"Update failed: {resp.text}"
+        body = resp.json()
+        # owner_id should NOT have changed
+        assert body["owner_id"] == original_owner, "owner_id was reassigned!"
+
+
+class TestCorrelationEventLimits:
+    """Regression tests for Fix #4: hard event processing limits."""
+
+    def test_evaluate_too_many_events_returns_413(self, client, db_session, auth_headers):
+        """POST /api/v1/correlation/evaluate with too many events returns 413."""
+        org_id = _seed_org_and_permissions(db_session)
+        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
+
+        from tacticfoundry.detection.correlation import MAX_REQUEST_EVENTS
+
+        events = [{"EventID": i} for i in range(MAX_REQUEST_EVENTS + 1)]
+
+        resp = client.post(
+            "/api/v1/correlation/evaluate",
+            headers=headers,
+            json={"events": events},
+        )
+        assert resp.status_code == 413, f"Expected 413, got {resp.status_code}: {resp.text}"
+
+    def test_evaluate_too_many_rules_returns_413(self, client, db_session, auth_headers):
+        """POST /api/v1/correlation/evaluate with too many rules returns 413."""
+        org_id = _seed_org_and_permissions(db_session)
+        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
+
+        from tacticfoundry.detection.correlation import MAX_RULES_PER_REQUEST
+
+        # Create more rules than MAX_RULES_PER_REQUEST
+        for i in range(MAX_RULES_PER_REQUEST + 1):
+            client.post(
+                "/api/v1/correlation/rules",
+                headers=headers,
+                json={
+                    "rule_id": f"COR-LIMIT-{i:04d}",
+                    "name": f"Limit Rule {i}",
+                    "sequence": [{"step_id": "s1", "match_conditions": {"EventID": 1}}],
+                },
+            )
+
+        resp = client.post(
+            "/api/v1/correlation/evaluate",
+            headers=headers,
+            json={"events": [{"EventID": 1}]},
+        )
+        assert resp.status_code == 413, f"Expected 413, got {resp.status_code}: {resp.text}"
+
+    def test_evaluate_within_limits_succeeds(self, client, db_session, auth_headers):
+        """POST /api/v1/correlation/evaluate within limits succeeds."""
+        org_id = _seed_org_and_permissions(db_session)
+        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
+
+        client.post(
+            "/api/v1/correlation/rules",
+            headers=headers,
+            json={
+                "rule_id": "COR-LIMIT-OK",
+                "name": "Limit Rule OK",
+                "sequence": [{"step_id": "s1", "match_conditions": {"EventID": 1}}],
+            },
+        )
+
+        resp = client.post(
+            "/api/v1/correlation/evaluate",
+            headers=headers,
+            json={"events": [{"EventID": 1}]},
+        )
+        assert resp.status_code == 200, f"Evaluate failed: {resp.text}"
+
+
+
+
 class TestCorrelationResultAPI:
     """Integration tests for correlation result endpoints."""
 

@@ -9,9 +9,8 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Annotated, Any
-from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 
 # --- Reusable constrained string types ---
@@ -67,8 +66,17 @@ class CorrelationRuleCreate(BaseModel):
     match_any: bool = Field(default=False, description="If True, any step condition matches; else all must match")
     tags: list[str] | None = Field(default=None, description="Tags for categorization")
     references: list[str] | None = Field(default=None, description="Related detection content references")
-    owner_id: UUID | None = Field(default=None, description="Owner user ID")
     is_enabled: bool = Field(default=True, description="Whether the rule is active")
+
+    @field_validator("sequence")
+    @classmethod
+    def _require_at_least_one_required_step(cls, v):
+        """Ensure at least one step is required to avoid all-optional false positives."""
+        if not v:
+            raise ValueError("Sequence must contain at least one step")
+        if not any(step.required for step in v):
+            raise ValueError("Sequence must contain at least one required step")
+        return v
 
 
 class CorrelationRuleUpdate(BaseModel):
@@ -87,7 +95,6 @@ class CorrelationRuleUpdate(BaseModel):
     match_any: bool | None = Field(default=None)
     tags: list[str] | None = Field(default=None)
     references: list[str] | None = Field(default=None)
-    owner_id: UUID | None = Field(default=None)
     is_enabled: bool | None = Field(default=None)
 
 
@@ -129,7 +136,10 @@ class CorrelationRuleListResponse(BaseModel):
 class CorrelationEvaluateRequest(BaseModel):
     """Request to evaluate correlation rules against a set of events."""
 
-    events: list[dict[str, Any]] = Field(description="List of event dicts to correlate")
+    events: list[dict[str, Any]] = Field(
+        description="List of event dicts to correlate",
+        max_length=50000,  # Schema-level cap aligned with MAX_REQUEST_EVENTS
+    )
     rule_ids: list[str] | None = Field(
         default=None, description="Optional list of rule IDs to evaluate (all enabled rules if omitted)"
     )

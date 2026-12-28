@@ -171,12 +171,27 @@ def _step_conditions_match(event: dict[str, Any], step: dict[str, Any]) -> bool:
     return all(condition_results)
 
 
+def _canonicalize(value: Any) -> Any:
+    """Convert a JSON-compatible value to a hashable form.
+
+    dict -> frozenset of (key, canonicalized_value) tuples
+    list -> tuple of canonicalized values
+    scalars (str, int, float, bool, None) -> as-is
+    """
+    if isinstance(value, dict):
+        return frozenset((k, _canonicalize(v)) for k, v in sorted(value.items()))
+    if isinstance(value, list):
+        return tuple(_canonicalize(v) for v in value)
+    return value
+
+
 def _group_key(event: dict[str, Any], group_by_fields: list[str]) -> tuple:
     """Compute a grouping key for an event based on the specified fields.
 
-    Missing fields produce None components.
+    Missing fields produce None components. Dict/list values are canonicalized
+    to hashable forms so they can be used as dictionary keys.
     """
-    return tuple(_get_field(event, f) for f in group_by_fields)
+    return tuple(_canonicalize(_get_field(event, f)) for f in group_by_fields)
 
 
 def _sort_events_by_time(
@@ -249,7 +264,10 @@ class CorrelationRule:
 
         Supports:
         - Rule-level match_any: any single step matching any event = rule matches
-        - Step-level required=False: non-required steps can be skipped
+        - Step-level required=False: non-required steps can be skipped with backtracking
+
+        Uses recursive backtracking so that an optional step match does not
+        consume an event needed by a later required step.
 
         Returns (matched, matched_events).
         """
@@ -264,26 +282,45 @@ class CorrelationRule:
                         return True, [ev]
             return False, []
 
-        # Ordered matching with optional (non-required) steps
-        matched_events: list[dict[str, Any]] = []
-        search_idx = 0
+        # Backtracking matcher for ordered sequences with optional steps
+        n_steps = len(self.sequence)
+        n_events = len(window_events)
 
-        for step in self.sequence:
+        def backtrack(step_idx: int, event_idx: int, matched: list[dict[str, Any]]) -> bool:
+            """Try to match steps[step_idx:] starting from events[event_idx:]."""
+            if step_idx >= n_steps:
+                # All steps processed - must have matched at least one
+                return len(matched) > 0
+
+            step = self.sequence[step_idx]
             step_required = step.get("required", True)
-            found = False
-            for i in range(search_idx, len(window_events)):
+
+            # Try matching this step at each event position
+            for i in range(event_idx, n_events):
                 _, ev = window_events[i]
                 if _step_conditions_match(ev, step):
-                    matched_events.append(ev)
-                    search_idx = i + 1
-                    found = True
-                    break
-            if not found and step_required:
-                # Required step not found: sequence fails
-                return False, []
-            # Non-required step not found: skip and continue
+                    # Take this match
+                    matched.append(ev)
+                    if backtrack(step_idx + 1, i + 1, matched):
+                        return True
+                    matched.pop()  # backtrack
 
-        return True, matched_events
+                    # If step is optional, also try skipping it
+                    if not step_required:
+                        if backtrack(step_idx + 1, event_idx, matched):
+                            return True
+                        return False
+
+            # No match found for this step
+            if step_required:
+                return False
+            # Optional step not found - try skipping it entirely
+            return backtrack(step_idx + 1, event_idx, matched)
+
+        matched_events: list[dict[str, Any]] = []
+        if backtrack(0, 0, matched_events):
+            return True, matched_events
+        return False, []
 
     def evaluate(self, events: list[dict[str, Any]]) -> dict[str, Any]:
         """Evaluate correlation against a list of events.
@@ -425,6 +462,7 @@ def correlate_events(
 # Hard processing limits (request-level and aggregate)
 MAX_REQUEST_EVENTS = 50000  # Hard cap on events in a single evaluate call
 MAX_AGGREGATE_EVENTS = 100000  # Hard cap on aggregate events across all rules
+MAX_RULES_PER_REQUEST = 100  # Hard cap on rules evaluated per request
 
 
 def check_event_limits(event_count: int, rule_count: int) -> None:
@@ -454,5 +492,6 @@ __all__ = [
     "_sort_events_by_time",
     "MAX_REQUEST_EVENTS",
     "MAX_AGGREGATE_EVENTS",
+    "MAX_RULES_PER_REQUEST",
     "check_event_limits",
 ]

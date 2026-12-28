@@ -130,14 +130,14 @@ TacticFoundry follows a modular, defense-in-depth architecture.
 
 | Module | Name | Status |
 |--------|------|--------|
-| A | Detection Content Factory | Planned |
-| B | Detection Validation Engine | Planned |
+| A | Detection Content Factory | ✅ Complete |
+| B | Detection Validation Engine | ✅ Complete |
 | C | Detection-as-Code CI/CD | ✅ Complete (M5 Stages 1–6) |
 | D | Adversary Simulation | ✅ Complete (M5 Stage 4) |
 | E | Telemetry Ingestion & Normalization | ✅ Complete (M4) |
 | F | Multi-SIEM Connector Framework | ✅ Started (Splunk HEC — M5 Stage 5) |
-| G | Detection & Correlation Engine | Planned |
-| H | Alert & Incident Management | Planned |
+| G | Detection & Correlation Engine | ✅ Complete |
+| H | Alert & Incident Management | ✅ Complete |
 | I | Security Response Playbook Engine | Planned |
 | J | Controlled Response Automation | Planned |
 | K | Threat Intelligence | Planned |
@@ -229,6 +229,21 @@ TacticFoundry follows a modular, defense-in-depth architecture.
 |--------|----------|-------------|
 | `GET` | `/api/v1/connectors` | List configured connectors |
 | `POST` | `/api/v1/connectors/splunk/ingest` | Ingest Splunk HEC events |
+
+### Alerts & Incidents (Module H — Alert & Incident Management)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/v1/alerts` | Create an alert |
+| `GET` | `/api/v1/alerts` | List alerts with filtering |
+| `GET` | `/api/v1/alerts/{alert_id}` | Get a single alert |
+| `PUT` | `/api/v1/alerts/{alert_id}` | Update an alert |
+| `DELETE` | `/api/v1/alerts/{alert_id}` | Delete an alert |
+| `POST` | `/api/v1/incidents` | Create an incident |
+| `GET` | `/api/v1/incidents` | List incidents with filtering |
+| `GET` | `/api/v1/incidents/{incident_id}` | Get a single incident |
+| `PUT` | `/api/v1/incidents/{incident_id}` | Update an incident |
+| `DELETE` | `/api/v1/incidents/{incident_id}` | Delete an incident |
 
 ### Health
 

@@ -1,5 +1,6 @@
 """Database model exports."""
 
+from tacticfoundry.db.models.alert import Alert, Incident  # noqa: F401
 from tacticfoundry.db.models.audit_event import AuditEvent  # noqa: F401
 from tacticfoundry.db.models.base import TimestampMixin, UUIDMixin, utc_now  # noqa: F401
 from tacticfoundry.db.models.csrf_token import CsrfToken  # noqa: F401
@@ -17,11 +18,13 @@ from tacticfoundry.db.models.user_organization import UserOrganization  # noqa: 
 from tacticfoundry.db.models.user_role import UserRole  # noqa: F401
 
 __all__ = [
+    "Alert",
     "AuditEvent",
     "CsrfToken",
     "DetectionRule",
     "Event",
     "EventMapping",
+    "Incident",
     "LoginAttempt",
     "Organization",
     "Outbox",

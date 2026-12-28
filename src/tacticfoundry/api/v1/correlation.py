@@ -40,7 +40,11 @@ from tacticfoundry.api.v1.correlation_schemas import (
 )
 from tacticfoundry.auth.dependencies import CurrentUser, require_permission
 from tacticfoundry.db.models import CorrelationRule, CorrelationResult
-from tacticfoundry.detection.correlation import CorrelationRule as EngineRule, correlate_events
+from tacticfoundry.detection.correlation import (
+    CorrelationRule as EngineRule,
+    check_event_limits,
+    correlate_events,
+)
 
 
 router = APIRouter(prefix="/correlation", tags=["correlation"])
@@ -63,6 +67,7 @@ def _engine_rule_from_schema(rule_db: CorrelationRule) -> EngineRule:
         tags=rule_db.tags or [],
         references=rule_db.references or [],
         is_enabled=rule_db.is_enabled,
+        match_any=rule_db.match_any,
     )
 
 
@@ -247,6 +252,9 @@ def update_correlation_rule(
         )
 
     update_data = request.model_dump(exclude_unset=True)
+    # owner_id cannot be reassigned through the generic update endpoint.
+    # Ownership changes require explicit administrative action.
+    update_data.pop("owner_id", None)
     for field, value in update_data.items():
         if field == "sequence" and value is not None:
             value = [s.model_dump() if hasattr(s, "model_dump") else s for s in value]
@@ -301,22 +309,32 @@ def evaluate_correlation(
     results for each rule. This is detection-only: no alerts, incidents,
     or response actions are created.
     """
+    # Enforce hard request-level event limit
+    event_count = len(request.events)
+    rule_count = len(request.rule_ids) if request.rule_ids else 0  # unknown until DB query
     # Load rules from DB
     query = select(CorrelationRule).where(CorrelationRule.is_enabled == True)  # noqa: E712
     if request.rule_ids:
         query = query.where(CorrelationRule.rule_id.in_(request.rule_ids))
     rules_db = db.execute(query).scalars().all()
 
+    # Enforce hard aggregate event limit (events x rules)
+    try:
+        check_event_limits(len(request.events), len(rules_db))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=str(exc))
+
     engine_rules = [_engine_rule_from_schema(r) for r in rules_db]
     results = correlate_events(request.events, engine_rules)
 
-    # Build response, enriching with DB rule metadata
-    rule_by_id = {r.rule_id: r for r in rules_db}
+    # Build response, enriching with DB rule metadata. Key by UUID (str(rule_db.id))
+    # because engine rules use correlation_id = str(rule_db.id), not rule_id.
+    rule_by_uuid = {str(r.id): r for r in rules_db}
     evaluate_results: list[CorrelationEvaluateResult] = []
     matched_count = 0
 
     for result in results:
-        rule_db = rule_by_id.get(result["correlation_id"])
+        rule_db = rule_by_uuid.get(result["correlation_id"])
         if rule_db is None:
             # Rule not in DB (should not happen if we loaded all)
             continue
@@ -344,7 +362,7 @@ def evaluate_correlation(
     # Persist matched results as evidence records
     for result in evaluate_results:
         if result.matched:
-            rule_db = rule_by_id.get(result.correlation_id)
+            rule_db = rule_by_uuid.get(result.correlation_id)
             ev_record = CorrelationResult(
                 correlation_rule_id=rule_db.id,
                 rule_id=result.rule_id,

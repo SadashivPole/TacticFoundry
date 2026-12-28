@@ -1,4 +1,7 @@
-"""Unit tests for Module G: Detection & Correlation Engine."""
+"""Unit tests for Module G: Detection & Correlation Engine.
+
+Includes regression tests for code review fixes #2-#6.
+"""
 
 from __future__ import annotations
 
@@ -8,6 +11,9 @@ import pytest
 
 from tacticfoundry.detection.correlation import (
     CorrelationRule,
+    MAX_AGGREGATE_EVENTS,
+    MAX_REQUEST_EVENTS,
+    check_event_limits,
     _parse_timestamp,
     _get_field,
     _step_conditions_match,
@@ -237,7 +243,13 @@ class TestCorrelationRule:
         assert result["matched"] is False
         assert result["evidence"].get("disabled") is True
 
-    def test_missing_timestamps(self):
+    def test_missing_timestamps_excluded_from_timeframe(self):
+        """Regression test for Fix #3: missing/malformed timestamps must not
+        bypass correlation timeframe validation.
+
+        Events without timestamps are excluded from timeframe-constrained
+        matching entirely.
+        """
         rule = CorrelationRule(
             correlation_id="COR-006",
             name="No Timestamp Rule",
@@ -252,8 +264,26 @@ class TestCorrelationRule:
             {"EventID": 2},  # no timestamp
         ]
         result = rule.evaluate(events)
-        # Without timestamps, window can't be determined but events still match
-        # sequence by order - should match since no time constraint can be violated
+        assert result["matched"] is False
+
+    def test_missing_timestamps_with_valid_timestamp_events(self):
+        """Events with valid timestamps still match normally even when
+        some events lack timestamps."""
+        rule = CorrelationRule(
+            correlation_id="COR-006b",
+            name="Mixed Timestamp Rule",
+            sequence=[
+                {"match_conditions": {"EventID": 1}},
+                {"match_conditions": {"EventID": 2}},
+            ],
+            timeframe_seconds=300,
+        )
+        events = [
+            {"EventID": 1, "event_time": "2026-12-28T10:00:00Z"},
+            {"EventID": 2, "event_time": "2026-12-28T10:01:00Z"},
+            {"EventID": 3},  # no timestamp - ignored
+        ]
+        result = rule.evaluate(events)
         assert result["matched"] is True
 
     def test_max_events_protection(self):
@@ -263,7 +293,7 @@ class TestCorrelationRule:
             sequence=[{"match_conditions": {"EventID": 1}}],
             max_events=3,
         )
-        events = [{"EventID": i} for i in range(100)]
+        events = [{"EventID": i, "event_time": "2026-12-28T10:00:00Z"} for i in range(100)]
         result = rule.evaluate(events)
         assert result["truncated"] is True
         assert result["event_count"] == 3
@@ -338,6 +368,141 @@ class TestCorrelationRule:
         assert result["matched_events"][1]["EventID"] == 2
 
 
+class TestRuleLevelMatchAny:
+    """Regression tests for Fix #5: rule-level match_any functionality."""
+
+    def test_rule_match_any_single_step_matches(self):
+        """If match_any=True, any single step matching = rule matches."""
+        rule = CorrelationRule(
+            correlation_id="COR-012",
+            name="Match Any Rule",
+            match_any=True,
+            sequence=[
+                {"match_conditions": {"EventID": 1}},
+                {"match_conditions": {"EventID": 999}},
+            ],
+        )
+        # Only EventID 1 is present, but match_any means any step matching suffices
+        result = rule.evaluate([{"EventID": 1, "event_time": "2026-12-28T10:00:00Z"}])
+        assert result["matched"] is True
+
+    def test_rule_match_any_no_step_matches(self):
+        """If match_any=True but no step matches, rule does not match."""
+        rule = CorrelationRule(
+            correlation_id="COR-013",
+            name="Match Any Rule No Match",
+            match_any=True,
+            sequence=[
+                {"match_conditions": {"EventID": 1}},
+                {"match_conditions": {"EventID": 2}},
+            ],
+        )
+        result = rule.evaluate([{"EventID": 3, "event_time": "2026-12-28T10:00:00Z"}])
+        assert result["matched"] is False
+
+    def test_rule_match_any_default_is_false(self):
+        """match_any defaults to False - all required steps must match."""
+        rule = CorrelationRule(
+            correlation_id="COR-014",
+            name="Default Match Any",
+            sequence=[
+                {"match_conditions": {"EventID": 1}},
+                {"match_conditions": {"EventID": 2}},
+            ],
+        )
+        result = rule.evaluate([{"EventID": 1}])
+        assert result["matched"] is False
+
+
+class TestStepLevelRequired:
+    """Regression tests for Fix #5: step-level required/optional functionality."""
+
+    def test_optional_step_can_be_skipped(self):
+        """A step with required=False can be skipped in the sequence."""
+        rule = CorrelationRule(
+            correlation_id="COR-015",
+            name="Optional Step Rule",
+            sequence=[
+                {"match_conditions": {"EventID": 1}, "required": True},
+                {"match_conditions": {"EventID": 999}, "required": False},  # optional, missing
+                {"match_conditions": {"EventID": 2}, "required": True},
+            ],
+        )
+        events = [
+            {"EventID": 1, "event_time": "2026-12-28T10:00:00Z"},
+            {"EventID": 2, "event_time": "2026-12-28T10:01:00Z"},
+        ]
+        result = rule.evaluate(events)
+        assert result["matched"] is True
+
+    def test_required_step_missing_fails(self):
+        """A required step that is missing causes the sequence to fail."""
+        rule = CorrelationRule(
+            correlation_id="COR-016",
+            name="Required Step Missing",
+            sequence=[
+                {"match_conditions": {"EventID": 1}, "required": True},
+                {"match_conditions": {"EventID": 999}, "required": True},  # required, missing
+                {"match_conditions": {"EventID": 2}, "required": True},
+            ],
+        )
+        events = [
+            {"EventID": 1, "event_time": "2026-12-28T10:00:00Z"},
+            {"EventID": 2, "event_time": "2026-12-28T10:01:00Z"},
+        ]
+        result = rule.evaluate(events)
+        assert result["matched"] is False
+
+    def test_optional_step_present_is_included(self):
+        """An optional step that IS present is included in matched events."""
+        rule = CorrelationRule(
+            correlation_id="COR-017",
+            name="Optional Step Present",
+            sequence=[
+                {"match_conditions": {"EventID": 1}, "required": True},
+                {"match_conditions": {"EventID": 999}, "required": False},  # optional, present
+                {"match_conditions": {"EventID": 2}, "required": True},
+            ],
+        )
+        events = [
+            {"EventID": 1, "event_time": "2026-12-28T10:00:00Z"},
+            {"EventID": 999, "event_time": "2026-12-28T10:00:30Z"},
+            {"EventID": 2, "event_time": "2026-12-28T10:01:00Z"},
+        ]
+        result = rule.evaluate(events)
+        assert result["matched"] is True
+        assert len(result["matched_events"]) == 3
+
+
+class TestEventLimits:
+    """Regression tests for Fix #4: hard event processing limits."""
+
+    def test_check_event_limits_within_limits(self):
+        """Normal event counts pass the limit check."""
+        check_event_limits(100, 1)  # Should not raise
+        check_event_limits(1000, 10)  # Should not raise
+
+    def test_check_event_limits_exceeds_request_limit(self):
+        """Events exceeding MAX_REQUEST_EVENTS should raise ValueError."""
+        with pytest.raises(ValueError) as exc_info:
+            check_event_limits(MAX_REQUEST_EVENTS + 1, 1)
+        assert str(MAX_REQUEST_EVENTS) in str(exc_info.value)
+
+    def test_check_event_limits_at_request_limit(self):
+        """Events exactly at MAX_REQUEST_EVENTS should pass."""
+        check_event_limits(MAX_REQUEST_EVENTS, 1)  # Should not raise
+
+    def test_check_event_limits_exceeds_aggregate_limit(self):
+        """Events x rules exceeding MAX_AGGREGATE_EVENTS should raise ValueError."""
+        with pytest.raises(ValueError) as exc_info:
+            check_event_limits(1000, MAX_AGGREGATE_EVENTS // 1000 + 1)
+        assert str(MAX_AGGREGATE_EVENTS) in str(exc_info.value)
+
+    def test_check_event_limits_at_aggregate_limit(self):
+        """Events x rules exactly at MAX_AGGREGATE_EVENTS should pass."""
+        check_event_limits(1000, MAX_AGGREGATE_EVENTS // 1000)  # Should not raise
+
+
 class TestCorrelateEvents:
     """Tests for the multi-rule correlation helper."""
 
@@ -352,7 +517,7 @@ class TestCorrelateEvents:
             name="Rule 2",
             sequence=[{"match_conditions": {"EventID": 2}}],
         )
-        events = [{"EventID": 1}, {"EventID": 2}]
+        events = [{"EventID": 1, "event_time": "2026-12-28T10:00:00Z"}, {"EventID": 2, "event_time": "2026-12-28T10:01:00Z"}]
         results = correlate_events(events, [rule1, rule2])
         assert len(results) == 2
         assert results[0]["matched"] is True
@@ -371,7 +536,7 @@ class TestCorrelateEvents:
             sequence=[{"match_conditions": {"EventID": 1}}],
             is_enabled=False,
         )
-        events = [{"EventID": 1}]
+        events = [{"EventID": 1, "event_time": "2026-12-28T10:00:00Z"}]
         results = correlate_events(events, [rule1, rule2])
         assert len(results) == 1
         assert results[0]["matched"] is True

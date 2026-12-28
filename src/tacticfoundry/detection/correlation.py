@@ -223,6 +223,7 @@ class CorrelationRule:
         tags: list[str] | None = None,
         references: list[str] | None = None,
         is_enabled: bool = True,
+        match_any: bool = False,
     ):
         self.correlation_id = correlation_id
         self.name = name
@@ -238,6 +239,7 @@ class CorrelationRule:
         self.tags = tags or []
         self.references = references or []
         self.is_enabled = is_enabled
+        self.match_any = match_any
 
     def _match_sequence_in_window(
         self,
@@ -245,15 +247,29 @@ class CorrelationRule:
     ) -> tuple[bool, list[dict[str, Any]]]:
         """Attempt to match the ordered sequence within a time-sorted window.
 
+        Supports:
+        - Rule-level match_any: any single step matching any event = rule matches
+        - Step-level required=False: non-required steps can be skipped
+
         Returns (matched, matched_events).
         """
         if not self.sequence:
             return False, []
 
+        # Rule-level match_any: any single step matching = rule matches
+        if self.match_any:
+            for step in self.sequence:
+                for _, ev in window_events:
+                    if _step_conditions_match(ev, step):
+                        return True, [ev]
+            return False, []
+
+        # Ordered matching with optional (non-required) steps
         matched_events: list[dict[str, Any]] = []
         search_idx = 0
 
         for step in self.sequence:
+            step_required = step.get("required", True)
             found = False
             for i in range(search_idx, len(window_events)):
                 _, ev = window_events[i]
@@ -262,8 +278,10 @@ class CorrelationRule:
                     search_idx = i + 1
                     found = True
                     break
-            if not found:
+            if not found and step_required:
+                # Required step not found: sequence fails
                 return False, []
+            # Non-required step not found: skip and continue
 
         return True, matched_events
 
@@ -339,20 +357,34 @@ class CorrelationRule:
             n = len(group_events)
             right = 0
             for left in range(n):
+                left_ts = group_events[left][0]
+                # Events without a usable timestamp cannot be bounded by the
+                # timeframe, so they are excluded from timeframe-constrained
+                # matching entirely.
+                if left_ts is None:
+                    continue
                 if right < left:
                     right = left
-                left_ts = group_events[left][0]
                 while right < n:
                     right_ts = group_events[right][0]
-                    if left_ts is None or right_ts is None:
-                        right += 1
-                        continue
+                    if right_ts is None:
+                        # Cannot determine if this event is within the window;
+                        # stop expanding the right boundary.
+                        break
                     if (right_ts - left_ts) <= timeframe:
                         right += 1
                     else:
                         break
                 window = group_events[left:right]
-                if len(window) < len(self.sequence):
+                # Minimum events needed: 1 for match_any, else the count of
+                # required steps (optional steps may be skipped).
+                if self.match_any:
+                    min_window_size = 1
+                else:
+                    min_window_size = sum(
+                        1 for s in self.sequence if s.get("required", True)
+                    )
+                if len(window) < min_window_size:
                     continue
                 matched, matched_events = self._match_sequence_in_window(window)
                 if matched:
@@ -390,6 +422,28 @@ def correlate_events(
     return [rule.evaluate(events) for rule in rules if rule.is_enabled]
 
 
+# Hard processing limits (request-level and aggregate)
+MAX_REQUEST_EVENTS = 50000  # Hard cap on events in a single evaluate call
+MAX_AGGREGATE_EVENTS = 100000  # Hard cap on aggregate events across all rules
+
+
+def check_event_limits(event_count: int, rule_count: int) -> None:
+    """Enforce hard request-level and aggregate event processing limits.
+
+    Raises ValueError if limits would be exceeded.
+    """
+    if event_count > MAX_REQUEST_EVENTS:
+        raise ValueError(
+            f"Request contains {event_count} events, exceeding the hard limit of {MAX_REQUEST_EVENTS}"
+        )
+    # Aggregate limit: events * rules must not exceed MAX_AGGREGATE_EVENTS
+    if event_count * rule_count > MAX_AGGREGATE_EVENTS:
+        raise ValueError(
+            f"Aggregate event processing would exceed the hard limit of {MAX_AGGREGATE_EVENTS} "
+            f"({event_count} events x {rule_count} rules)"
+        )
+
+
 __all__ = [
     "CorrelationRule",
     "correlate_events",
@@ -398,4 +452,7 @@ __all__ = [
     "_step_conditions_match",
     "_group_key",
     "_sort_events_by_time",
+    "MAX_REQUEST_EVENTS",
+    "MAX_AGGREGATE_EVENTS",
+    "check_event_limits",
 ]

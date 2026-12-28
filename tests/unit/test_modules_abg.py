@@ -61,9 +61,9 @@ class TestCorrelationEngine:
             ],
         )
         events = [
-            {"EventID": 4624, "User": "admin"},
-            {"EventID": 1, "Image": "OUTLOOK.EXE"},
-            {"EventID": 4688, "Image": "cmd.exe"},
+            {"EventID": 4624, "User": "admin", "event_time": "2026-12-28T10:00:00Z"},
+            {"EventID": 1, "Image": "OUTLOOK.EXE", "event_time": "2026-12-28T10:01:00Z"},
+            {"EventID": 4688, "Image": "cmd.exe", "event_time": "2026-12-28T10:02:00Z"},
         ]
         result = rule.evaluate(events)
         assert result["matched"] is True

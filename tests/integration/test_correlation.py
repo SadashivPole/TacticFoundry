@@ -411,6 +411,87 @@ class TestCorrelationEvaluateAPI:
         assert body["matched_rules"] == 0
 
 
+class TestCorrelationEventLimits:
+    """Regression tests for Fix #4: hard event processing limits."""
+
+    def test_evaluate_too_many_events_returns_413(self, client, db_session, auth_headers):
+        """POST /api/v1/correlation/evaluate with too many events returns 413."""
+        org_id = _seed_org_and_permissions(db_session)
+        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
+
+        from tacticfoundry.detection.correlation import MAX_REQUEST_EVENTS
+
+        # Create more events than MAX_REQUEST_EVENTS
+        events = [{"EventID": i} for i in range(MAX_REQUEST_EVENTS + 1)]
+
+        resp = client.post(
+            "/api/v1/correlation/evaluate",
+            headers=headers,
+            json={"events": events},
+        )
+        assert resp.status_code == 413, f"Expected 413, got {resp.status_code}: {resp.text}"
+
+    def test_evaluate_within_limits_succeeds(self, client, db_session, auth_headers):
+        """POST /api/v1/correlation/evaluate within limits succeeds."""
+        org_id = _seed_org_and_permissions(db_session)
+        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
+
+        # Create a rule
+        client.post(
+            "/api/v1/correlation/rules",
+            headers=headers,
+            json={
+                "rule_id": "COR-LIMIT",
+                "name": "Limit Rule",
+                "sequence": [{"step_id": "s1", "match_conditions": {"EventID": 1}}],
+            },
+        )
+
+        # Evaluate with a reasonable number of events
+        resp = client.post(
+            "/api/v1/correlation/evaluate",
+            headers=headers,
+            json={"events": [{"EventID": 1}]},
+        )
+        assert resp.status_code == 200, f"Evaluate failed: {resp.text}"
+
+
+class TestCorrelationOwnerIdProtection:
+    """Regression tests for Fix #6: prevent unauthorized owner_id reassignment."""
+
+    def test_update_cannot_change_owner_id(self, client, db_session, auth_headers):
+        """PUT /api/v1/correlation/rules/{rule_id} cannot change owner_id."""
+        org_id = _seed_org_and_permissions(db_session)
+        composite_token, csrf_raw, user_id = _make_user_and_session(db_session, org_id)
+        headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
+
+        # Create a rule - owner is the current user
+        create_resp = client.post(
+            "/api/v1/correlation/rules",
+            headers=headers,
+            json={
+                "rule_id": "COR-OWNER",
+                "name": "Owner Test",
+                "sequence": [{"step_id": "s1", "match_conditions": {"EventID": 1}}],
+            },
+        )
+        assert create_resp.status_code == 201
+        original_owner = create_resp.json()["owner_id"]
+
+        # Try to update with a different owner_id
+        resp = client.put(
+            "/api/v1/correlation/rules/COR-OWNER",
+            headers=headers,
+            json={"owner_id": str(uuid4()), "name": "Still Same Owner"},
+        )
+        assert resp.status_code == 200, f"Update failed: {resp.text}"
+        body = resp.json()
+        # owner_id should NOT have changed
+        assert body["owner_id"] == original_owner, "owner_id was reassigned!"
+
+
 class TestCorrelationResultAPI:
     """Integration tests for correlation result endpoints."""
 

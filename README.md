@@ -31,9 +31,9 @@ TacticFoundry helps cybersecurity teams develop, validate, deploy, and manage se
 | 📊 **Audit Logging** | Immutable security event tracking for authz, detection changes, and response actions |
 | 📡 **Event Ingestion** | OCSF-aligned event model, ingestion pipeline, normalization, MITRE ATT&CK enrichment |
 | 📦 **Durable Outbox** | PostgreSQL-backed retry publisher with dead-lettering for event delivery |
-|| 📝 **Detection Rules** | CRUD API for detection rules with Sigma rule import and evaluation engine |
-|| 🔗 **Detection Correlation** | Multi-event correlation with ordered sequences, time windows, attribute grouping, Sigma-compatible evaluation, severity and MITRE context, evidence tracking |
-|| ⚔️ **Adversary Simulation** | Atomic attack simulation (MITRE ATT&CK techniques) with detection coverage reporting |
+| 📝 **Detection Rules** | CRUD API for detection rules with Sigma rule import and evaluation engine |
+| 🔗 **Detection Correlation** | Multi-event correlation with ordered sequences, time windows, attribute grouping, Sigma-compatible evaluation, severity and MITRE context, evidence tracking |
+| ⚔️ **Adversary Simulation** | Atomic attack simulation (MITRE ATT&CK techniques) with detection coverage reporting |
 | 🔗 **SIEM Connectors** | Splunk HEC connector for event ingestion into TacticFoundry |
 | 🐳 **Deployment** | Multi-stage Dockerfile, docker-compose, health checks, non-root runtime |
 

@@ -60,8 +60,8 @@ def upgrade() -> None:
         sa.Column("event_count", sa.Integer(), nullable=False, default=0),
         sa.Column("groups_evaluated", sa.Integer(), nullable=False, default=0),
         sa.Column("severity", sa.String(length=50), nullable=False, default="medium"),
-        sa.Column("mitre_tactic", sa.String(length=100), nullable=True, index=True),
-        sa.Column("mitre_technique", sa.String(length=100), nullable=True, index=True),
+        sa.Column("mitre_tactic", sa.String(length=100), nullable=True),
+        sa.Column("mitre_technique", sa.String(length=100), nullable=True),
         sa.ForeignKeyConstraint(["correlation_rule_id"], ["correlation_rules.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )

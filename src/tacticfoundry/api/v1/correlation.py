@@ -43,6 +43,7 @@ from tacticfoundry.db.models import CorrelationRule, CorrelationResult
 from tacticfoundry.detection.correlation import (
     CorrelationRule as EngineRule,
     MAX_RULES_PER_REQUEST,
+    WorkBudgetExceeded,
     check_event_limits,
     correlate_events,
 )
@@ -309,14 +310,10 @@ def evaluate_correlation(
     """
     # Enforce hard request-level event limit
     event_count = len(request.events)
-    rule_count = len(request.rule_ids) if request.rule_ids else 0  # unknown until DB query
-    # Load rules from DB
+    # Load rules from DB with a hard limit before materializing
     query = select(CorrelationRule).where(CorrelationRule.is_enabled == True)  # noqa: E712
     if request.rule_ids:
         query = query.where(CorrelationRule.rule_id.in_(request.rule_ids))
-    rules_db = db.execute(query).scalars().all()
-
-    # Enforce max rules per request - limit query before materializing
     rules_db = db.execute(
         query.limit(MAX_RULES_PER_REQUEST + 1)
     ).scalars().all()
@@ -334,7 +331,10 @@ def evaluate_correlation(
         raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=str(exc))
 
     engine_rules = [_engine_rule_from_schema(r) for r in rules_db]
-    results = correlate_events(request.events, engine_rules)
+    try:
+        results = correlate_events(request.events, engine_rules)
+    except WorkBudgetExceeded as exc:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=str(exc))
 
     # Build response, enriching with DB rule metadata. Key by rule_id
     # because engine rules use correlation_id = rule_db.rule_id.

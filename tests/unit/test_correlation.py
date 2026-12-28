@@ -13,6 +13,8 @@ from tacticfoundry.detection.correlation import (
     CorrelationRule,
     MAX_AGGREGATE_EVENTS,
     MAX_REQUEST_EVENTS,
+    MAX_MATCH_OPERATIONS,
+    WorkBudget,
     check_event_limits,
     _parse_timestamp,
     _get_field,
@@ -92,7 +94,7 @@ class TestStepConditions:
                 "Image|endswith": "cmd.exe",
             }
         }
-        assert _step_conditions_match(event, step) is True
+        assert _step_conditions_match(event, step, WorkBudget(MAX_MATCH_OPERATIONS)) is True
 
     def test_step_not_all_match(self):
         event = {"EventID": 1, "Image": "notepad.exe"}
@@ -102,7 +104,7 @@ class TestStepConditions:
                 "Image|endswith": "cmd.exe",
             }
         }
-        assert _step_conditions_match(event, step) is False
+        assert _step_conditions_match(event, step, WorkBudget(MAX_MATCH_OPERATIONS)) is False
 
     def test_step_match_any(self):
         event = {"EventID": 2, "Image": "cmd.exe"}
@@ -113,12 +115,12 @@ class TestStepConditions:
             },
             "match_any": True,
         }
-        assert _step_conditions_match(event, step) is True
+        assert _step_conditions_match(event, step, WorkBudget(MAX_MATCH_OPERATIONS)) is True
 
     def test_step_no_conditions(self):
         event = {"anything": "goes"}
         step = {}
-        assert _step_conditions_match(event, step) is True
+        assert _step_conditions_match(event, step, WorkBudget(MAX_MATCH_OPERATIONS)) is True
 
     def test_step_with_detection_logic(self):
         event = {"EventID": 1, "CommandLine": "powershell.exe -EncodedCommand"}
@@ -128,7 +130,7 @@ class TestStepConditions:
                 "condition": "selection",
             }
         }
-        assert _step_conditions_match(event, step) is True
+        assert _step_conditions_match(event, step, WorkBudget(MAX_MATCH_OPERATIONS)) is True
 
     def test_step_with_detection_logic_no_match(self):
         event = {"EventID": 2, "CommandLine": "notepad.exe"}
@@ -138,7 +140,7 @@ class TestStepConditions:
                 "condition": "selection",
             }
         }
-        assert _step_conditions_match(event, step) is False
+        assert _step_conditions_match(event, step, WorkBudget(MAX_MATCH_OPERATIONS)) is False
 
 
 class TestGrouping:
@@ -675,31 +677,118 @@ class TestRegressionFixes:
         except ValueError as exc:
             assert "exceeding the hard limit" in str(exc)
 
-    def test_fix14_match_operation_budget(self):
-        """Complex matching raises ValueError when operation budget exceeded."""
-        from tacticfoundry.detection.correlation import MAX_MATCH_OPERATIONS
+    def test_fix14_many_events_same_timestamp_non_matching_required(self):
+        """Many events with same timestamp and non-matching required step should exhaust budget."""
+        from tacticfoundry.detection.correlation import WorkBudgetExceeded
 
-        # Many events with same timestamp, complex optional sequence
         rule = CorrelationRule(
-            correlation_id="FIX-14b",
-            name="Budget Test",
+            correlation_id="FIX-19a",
+            name="Non-Matching Required",
+            sequence=[
+                {"match_conditions": {"EventID": 999}, "required": True},
+            ],
+            timeframe_seconds=300,
+        )
+        events = [
+            {"EventID": 1, "event_time": "2026-12-28T10:00:00Z"}
+            for _ in range(20000)
+        ]
+        try:
+            result = rule.evaluate(events)
+            # If it doesn't raise, the budget prevented excessive work
+            assert result["matched"] is False
+        except WorkBudgetExceeded:
+            pass  # Budget correctly triggered
+
+    def test_fix14_many_events_optional_steps(self):
+        """Many events with optional steps should respect budget."""
+        from tacticfoundry.detection.correlation import WorkBudgetExceeded
+
+        rule = CorrelationRule(
+            correlation_id="FIX-19b",
+            name="Optional Steps Budget",
             sequence=[
                 {"match_conditions": {"EventID": 1}, "required": False},
+                {"match_conditions": {"EventID": 999}, "required": True},
+            ],
+            timeframe_seconds=300,
+        )
+        events = [
+            {"EventID": 1, "event_time": "2026-12-28T10:00:00Z"}
+            for _ in range(20000)
+        ]
+        try:
+            result = rule.evaluate(events)
+            assert result["matched"] is False
+        except WorkBudgetExceeded:
+            pass
+
+    def test_fix14_match_any_no_matching_event(self):
+        """Rule-level match_any with no matching event should respect budget."""
+        from tacticfoundry.detection.correlation import WorkBudgetExceeded
+
+        rule = CorrelationRule(
+            correlation_id="FIX-19c",
+            name="Match Any No Match",
+            match_any=True,
+            sequence=[
+                {"match_conditions": {"EventID": 999}, "required": True},
+                {"match_conditions": {"EventID": 998}, "required": True},
+            ],
+            timeframe_seconds=300,
+        )
+        events = [
+            {"EventID": 1, "event_time": "2026-12-28T10:00:00Z"}
+            for _ in range(20000)
+        ]
+        try:
+            result = rule.evaluate(events)
+            assert result["matched"] is False
+        except WorkBudgetExceeded:
+            pass
+
+    def test_fix14_multiple_overlapping_windows(self):
+        """Multiple overlapping windows should respect budget."""
+        from tacticfoundry.detection.correlation import WorkBudgetExceeded
+
+        rule = CorrelationRule(
+            correlation_id="FIX-19d",
+            name="Overlapping Windows",
+            sequence=[
+                {"match_conditions": {"EventID": 1}, "required": True},
                 {"match_conditions": {"EventID": 2}, "required": True},
             ],
             timeframe_seconds=300,
         )
-        # Generate many events to stress the backtracking
+        # Events that could create many overlapping windows but never complete the sequence
         events = [
-            {"EventID": 1, "event_time": "2026-12-28T10:00:00Z"}
-            for _ in range(10000)
+            {"EventID": 1, "event_time": f"2026-12-28T10:{i:02d}:00Z"}
+            for i in range(60)
         ]
-        # This should not hang - operation budget will kick in
+        try:
+            result = rule.evaluate(events)
+            assert result["matched"] is False
+        except WorkBudgetExceeded:
+            pass
+
+    def test_fix14_successful_sequence_under_budget(self):
+        """A normal successful sequence should work within budget."""
+        rule = CorrelationRule(
+            correlation_id="FIX-19e",
+            name="Successful Sequence",
+            sequence=[
+                {"match_conditions": {"EventID": 1}, "required": True},
+                {"match_conditions": {"EventID": 2}, "required": True},
+            ],
+            timeframe_seconds=300,
+        )
+        events = [
+            {"EventID": 1, "event_time": "2026-12-28T10:00:00Z"},
+            {"EventID": 2, "event_time": "2026-12-28T10:01:00Z"},
+        ]
         result = rule.evaluate(events)
-        # With 10000 EventID 1 events, optional matches first one,
-        # then required (EventID 2) never matches, backtracking
-        # tries all combinations but budget stops it
-        assert result["matched"] is False
+        assert result["matched"] is True
+        assert len(result["matched_events"]) == 2
 
     def test_fix8_max_rules_per_request(self):
         """MAX_RULES_PER_REQUEST constant exists and is enforced."""

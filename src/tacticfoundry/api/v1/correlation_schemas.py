@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID
 
-from tacticfoundry.detection.correlation import MAX_RULES_PER_REQUEST
+from tacticfoundry.detection.correlation import MAX_RULES_PER_REQUEST, MAX_SEQUENCE_STEPS
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 
@@ -63,7 +63,8 @@ class CorrelationRuleCreate(BaseModel):
         description="Event attributes to group by (e.g. actor_username, source_ip)",
     )
     sequence: list[CorrelationStep] = Field(
-        description="Ordered sequence of correlation steps"
+        description="Ordered sequence of correlation steps",
+        max_length=MAX_SEQUENCE_STEPS,
     )
     match_any: bool = Field(default=False, description="If True, any step condition matches; else all must match")
     tags: list[str] | None = Field(default=None, description="Tags for categorization")
@@ -93,7 +94,9 @@ class CorrelationRuleUpdate(BaseModel):
     timeframe_seconds: int | None = Field(default=None, ge=1, le=86400)
     max_events: int | None = Field(default=None, ge=1, le=1000000)
     group_by_fields: list[str] | None = Field(default=None)
-    sequence: list[CorrelationStep] | None = Field(default=None)
+    sequence: list[CorrelationStep] | None = Field(
+        default=None, max_length=MAX_SEQUENCE_STEPS
+    )
     match_any: bool | None = Field(default=None)
     tags: list[str] | None = Field(default=None)
     references: list[str] | None = Field(default=None)

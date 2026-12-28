@@ -1,5 +1,4 @@
-"""
-Module G: Detection & Correlation Engine.
+"""Module G: Detection & Correlation Engine.
 
 Correlates multiple ingested events over time or sequence to detect complex
 multi-stage attacks. Supports ordered sequence detection, timestamp-aware
@@ -19,6 +18,32 @@ from datetime import datetime, timezone, timedelta
 from typing import Any, Optional
 
 from tacticfoundry.detection.evaluator import evaluate_rule
+
+
+class WorkBudgetExceeded(Exception):
+    """Raised when the deterministic work budget is exceeded."""
+
+
+class WorkBudget:
+    """Deterministic work budget for correlation matching.
+
+    Charges for every event inspection, condition evaluation, and window
+    operation across all groups and windows. The budget never resets
+    between windows.
+    """
+
+    def __init__(self, max_operations: int) -> None:
+        self.max_operations = max_operations
+        self.operations = 0
+
+    def charge(self, count: int = 1) -> None:
+        """Charge operations against the budget."""
+        self.operations += count
+        if self.operations > self.max_operations:
+            raise WorkBudgetExceeded(
+                f"Work budget exceeded ({self.max_operations} operations); "
+                f"sequence or event window too complex"
+            )
 
 
 def _parse_timestamp(value: Any) -> Optional[datetime]:
@@ -89,18 +114,13 @@ def _parse_field_op(field: str) -> tuple[str, str]:
     return field, ""
 
 
-def _condition_matches(actual: Any, expected: Any, op: str) -> bool:
+def _condition_matches(actual: Any, expected: Any, op: str, budget: WorkBudget) -> bool:
     """Evaluate a single field condition against an actual value.
 
-    Operators (Sigma-compatible):
-    - (empty)   exact equality
-    - contains  substring match (case-insensitive)
-    - icontains case-insensitive substring match (alias for contains)
-    - startswith prefix match
-    - endswith  suffix match
-    - contains_all  all substrings must be present
-    - contains_any  any substring must be present
+    Charges 1 operation against the budget for each condition evaluation.
     """
+    budget.charge(1)
+
     if op == "" or op == "eq":
         if isinstance(expected, list):
             return actual in expected
@@ -138,16 +158,11 @@ def _condition_matches(actual: Any, expected: Any, op: str) -> bool:
     return actual == expected
 
 
-def _step_conditions_match(event: dict[str, Any], step: dict[str, Any]) -> bool:
+def _step_conditions_match(event: dict[str, Any], step: dict[str, Any], budget: WorkBudget) -> bool:
     """Determine whether an event matches a correlation step's conditions.
 
-    A step may specify:
-    - match_conditions: dict of field -> expected value (with optional |op)
-    - match_any: if True, any matching condition suffices; if False (default),
-      all conditions must match
-    - detection: optional Sigma-style detection dict evaluated via evaluate_rule
-
-    Returns True if the step matches the event.
+    Charges operations against the budget for each field condition and
+    detection logic evaluation.
     """
     match_conditions = step.get("match_conditions") or {}
     match_any = step.get("match_any", False)
@@ -158,9 +173,10 @@ def _step_conditions_match(event: dict[str, Any], step: dict[str, Any]) -> bool:
     for field_expr, expected in match_conditions.items():
         base_field, op = _parse_field_op(field_expr)
         actual_val = _get_field(event, base_field)
-        condition_results.append(_condition_matches(actual_val, expected, op))
+        condition_results.append(_condition_matches(actual_val, expected, op, budget))
 
     if detection is not None and isinstance(detection, dict):
+        budget.charge(1)  # detection logic evaluation
         condition_results.append(evaluate_rule(detection, event))
 
     if not condition_results:
@@ -269,6 +285,10 @@ class CorrelationRule:
         self.references = references or []
         self.is_enabled = is_enabled
         self.match_any = match_any
+        if not self.sequence:
+            raise ValueError("Sequence must contain at least one step")
+        if not any(step.get("required", True) for step in self.sequence):
+            raise ValueError("Sequence must contain at least one required step")
         if len(self.sequence) > MAX_SEQUENCE_STEPS:
             raise ValueError(
                 f"Sequence has {len(self.sequence)} steps, exceeding the hard limit of {MAX_SEQUENCE_STEPS}"
@@ -277,6 +297,7 @@ class CorrelationRule:
     def _match_sequence_in_window(
         self,
         window_events: list[tuple[Optional[datetime], dict[str, Any]]],
+        budget: WorkBudget,
     ) -> tuple[bool, list[dict[str, Any]]]:
         """Attempt to match the ordered sequence within a time-sorted window.
 
@@ -287,6 +308,9 @@ class CorrelationRule:
         Uses recursive backtracking so that an optional step match does not
         consume an event needed by a later required step.
 
+        Charges operations against the budget for every event inspection
+        and condition evaluation.
+
         Returns (matched, matched_events).
         """
         if not self.sequence:
@@ -296,7 +320,8 @@ class CorrelationRule:
         if self.match_any:
             for step in self.sequence:
                 for _, ev in window_events:
-                    if _step_conditions_match(ev, step):
+                    budget.charge(1)  # event inspection
+                    if _step_conditions_match(ev, step, budget):
                         return True, [ev]
             return False, []
 
@@ -304,18 +329,8 @@ class CorrelationRule:
         n_steps = len(self.sequence)
         n_events = len(window_events)
 
-        # Operation budget to prevent quadratic/exponential blowup
-        operations = 0
-
         def backtrack(step_idx: int, event_idx: int, matched: list[dict[str, Any]]) -> bool:
-            nonlocal operations
-            operations += 1
-            if operations > MAX_MATCH_OPERATIONS:
-                raise ValueError(
-                    f"Match operation budget exceeded ({MAX_MATCH_OPERATIONS} operations); "
-                    "sequence or event window too complex"
-                )
-
+            """Try to match steps[step_idx:] starting from events[event_idx:]."""
             if step_idx >= n_steps:
                 # All steps processed - must have matched at least one
                 return len(matched) > 0
@@ -326,7 +341,8 @@ class CorrelationRule:
             # Try matching this step at each event position
             for i in range(event_idx, n_events):
                 _, ev = window_events[i]
-                if _step_conditions_match(ev, step):
+                budget.charge(1)  # event inspection
+                if _step_conditions_match(ev, step, budget):
                     # Take this match
                     matched.append(ev)
                     if backtrack(step_idx + 1, i + 1, matched):
@@ -354,6 +370,9 @@ class CorrelationRule:
         """Evaluate correlation against a list of events.
 
         Returns a result dict with matched status, matched events, and evidence.
+
+        Raises WorkBudgetExceeded if the deterministic work budget is
+        exceeded during matching.
         """
         result: dict[str, Any] = {
             "matched": False,
@@ -417,6 +436,8 @@ class CorrelationRule:
         result["evidence"]["groups_evaluated"] = len(groups)
 
         timeframe = timedelta(seconds=self.timeframe_seconds)
+        # Single work budget shared across ALL windows — never resets
+        budget = WorkBudget(MAX_MATCH_OPERATIONS)
 
         for group_key, group_events in groups.items():
             n = len(group_events)
@@ -436,6 +457,7 @@ class CorrelationRule:
                         # Cannot determine if this event is within the window;
                         # stop expanding the right boundary.
                         break
+                    budget.charge(1)  # window boundary check
                     if (right_ts - left_ts) <= timeframe:
                         right += 1
                     else:
@@ -451,7 +473,7 @@ class CorrelationRule:
                     )
                 if len(window) < min_window_size:
                     continue
-                matched, matched_events = self._match_sequence_in_window(window)
+                matched, matched_events = self._match_sequence_in_window(window, budget)
                 if matched:
                     result["matched"] = True
                     result["matched_events"] = matched_events
@@ -467,11 +489,11 @@ class CorrelationRule:
                     if real_match_times:
                         span = (max(real_match_times) - min(real_match_times)).total_seconds()
                         result["evidence"]["match_window_seconds"] = span
-                result["evidence"]["matched_group"] = (
-                    _jsonify(group_key) if self.group_by_fields else "ungrouped"
-                )
-                result["evidence"]["steps_matched"] = len(matched_events)
-                return result
+                    result["evidence"]["matched_group"] = (
+                        _jsonify(group_key) if self.group_by_fields else "ungrouped"
+                    )
+                    result["evidence"]["steps_matched"] = len(matched_events)
+                    return result
 
         return result
 
@@ -520,6 +542,8 @@ __all__ = [
     "_step_conditions_match",
     "_group_key",
     "_sort_events_by_time",
+    "WorkBudget",
+    "WorkBudgetExceeded",
     "MAX_REQUEST_EVENTS",
     "MAX_AGGREGATE_EVENTS",
     "MAX_RULES_PER_REQUEST",

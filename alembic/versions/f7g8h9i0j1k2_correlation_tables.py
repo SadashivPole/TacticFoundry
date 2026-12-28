@@ -43,8 +43,6 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("rule_id"),
     )
-    op.create_index("ix_correlation_rules_rule_id", "correlation_rules", ["rule_id"], unique=True)
-    op.create_index("ix_correlation_rules_mitre", "correlation_rules", ["mitre_tactic", "mitre_technique"])
     op.create_index("ix_correlation_rules_severity", "correlation_rules", ["severity"])
     op.create_index("ix_correlation_rules_owner", "correlation_rules", ["owner_id"])
 
@@ -69,23 +67,19 @@ def upgrade() -> None:
     )
     op.create_index("ix_correlation_results_correlation_rule_id", "correlation_results", ["correlation_rule_id"])
     op.create_index("ix_correlation_results_rule_id", "correlation_results", ["rule_id"])
-    op.create_index("ix_correlation_results_matched", "correlation_results", ["matched"])
     op.create_index("ix_correlation_results_matched_at", "correlation_results", ["matched_at"])
-    op.create_index("ix_correlation_results_severity", "correlation_results", ["severity"])
-    op.create_index("ix_correlation_results_mitre", "correlation_results", ["mitre_tactic", "mitre_technique"])
+    op.create_index("ix_correlation_results_mitre_tactic", "correlation_results", ["mitre_tactic"])
+    op.create_index("ix_correlation_results_mitre_technique", "correlation_results", ["mitre_technique"])
 
 
 def downgrade() -> None:
     """Downgrade schema."""
-    op.drop_index("ix_correlation_results_mitre", table_name="correlation_results")
-    op.drop_index("ix_correlation_results_severity", table_name="correlation_results")
+    op.drop_index("ix_correlation_results_mitre_technique", table_name="correlation_results")
+    op.drop_index("ix_correlation_results_mitre_tactic", table_name="correlation_results")
     op.drop_index("ix_correlation_results_matched_at", table_name="correlation_results")
-    op.drop_index("ix_correlation_results_matched", table_name="correlation_results")
     op.drop_index("ix_correlation_results_rule_id", table_name="correlation_results")
     op.drop_index("ix_correlation_results_correlation_rule_id", table_name="correlation_results")
     op.drop_table("correlation_results")
     op.drop_index("ix_correlation_rules_owner", table_name="correlation_rules")
     op.drop_index("ix_correlation_rules_severity", table_name="correlation_rules")
-    op.drop_index("ix_correlation_rules_mitre", table_name="correlation_rules")
-    op.drop_index("ix_correlation_rules_rule_id", table_name="correlation_rules")
     op.drop_table("correlation_rules")

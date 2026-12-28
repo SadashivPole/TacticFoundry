@@ -47,9 +47,12 @@ def _seed_org_and_permissions(db_session) -> str:
     ]
     perm_objs = {}
     for pname in perms:
+        resource, action = pname.split(":")
         perm = Permission(
             id=uuid4(),
             name=pname,
+            resource=resource,
+            action=action,
             description=f"Permission for {pname}",
         )
         db_session.add(perm)
@@ -639,8 +642,181 @@ class TestCorrelationEventLimits:
 
 
 
-class TestCorrelationResultAPI:
-    """Integration tests for correlation result endpoints."""
+class TestCorrelationWorkBudgetAPI:
+    """API integration tests for work budget enforcement (Fix #26)."""
+
+    def test_budget_exceeded_returns_413_not_500(self, client, db_session, auth_headers):
+        """WorkBudgetExceeded should translate to HTTP 413, not HTTP 500."""
+        import tacticfoundry.detection.correlation as corr_mod
+        from tacticfoundry.detection.correlation import WorkBudgetExceeded
+
+        original_max = corr_mod.MAX_MATCH_OPERATIONS
+        corr_mod.MAX_MATCH_OPERATIONS = 10
+        try:
+            org_id = _seed_org_and_permissions(db_session)
+            composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+            headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
+
+            # Create a rule that will match many events
+            client.post(
+                "/api/v1/correlation/rules",
+                headers=headers,
+                json={
+                    "rule_id": "COR-BUDGET",
+                    "name": "Budget Test",
+                    "sequence": [
+                        {"step_id": "s1", "match_conditions": {"EventID": 1}, "required": True},
+                        {"step_id": "s2", "match_conditions": {"EventID": 2}, "required": True},
+                    ],
+                },
+            )
+
+            # Send many events sharing the same timestamp to trigger budget
+            events = [
+                {"EventID": 1, "event_time": "2026-12-28T10:00:00Z"}
+                for _ in range(500)
+            ] + [
+                {"EventID": 2, "event_time": "2026-12-28T10:00:00Z"}
+                for _ in range(500)
+            ]
+
+            resp = client.post(
+                "/api/v1/correlation/evaluate",
+                headers=headers,
+                json={"events": events},
+            )
+            # Should be 413 (Request Entity Too Large), not 500
+            assert resp.status_code == 413, f"Expected 413, got {resp.status_code}: {resp.text}"
+        finally:
+            corr_mod.MAX_MATCH_OPERATIONS = original_max
+
+
+class TestCorrelationJsonbPersistence:
+    """Integration tests for JSONB evidence persistence (Fix #21)."""
+
+    def test_dict_grouping_evidence_persistence(self, client, db_session, auth_headers):
+        """Evidence with dict grouping survives PostgreSQL JSONB persistence and retrieval."""
+        org_id = _seed_org_and_permissions(db_session)
+        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
+
+        # Create a rule grouped by a nested dictionary field
+        client.post(
+            "/api/v1/correlation/rules",
+            headers=headers,
+            json={
+                "rule_id": "COR-DICT-GROUP",
+                "name": "Dict Group Rule",
+                "timeframe_seconds": 300,
+                "group_by_fields": ["metadata"],
+                "sequence": [
+                    {"step_id": "s1", "match_conditions": {"EventID": 1}},
+                ],
+            },
+        )
+
+        # Evaluate an event that matches
+        resp = client.post(
+            "/api/v1/correlation/evaluate",
+            headers=headers,
+            json={
+                "events": [
+                    {
+                        "EventID": 1,
+                        "event_time": "2026-12-28T10:00:00Z",
+                        "metadata": {"key": "val", "nested": {"a": 1}},
+                    },
+                ],
+            },
+        )
+        assert resp.status_code == 200, f"Evaluate failed: {resp.text}"
+        body = resp.json()
+
+        # Response evidence must be valid JSON (already serialized by FastAPI)
+        assert body["matched_rules"] == 1
+        result = body["results"][0]
+        assert result["matched"] is True
+        evidence = result["evidence"]
+        # evidence is already a dict from JSON response - verify matched_group is serializable
+        import json
+        json_str = json.dumps(evidence)
+        assert "matched_group" in json_str
+
+        # Retrieve the stored result through the results API
+        list_resp = client.get("/api/v1/correlation/results", headers=headers)
+        assert list_resp.status_code == 200
+        list_body = list_resp.json()
+        assert list_body["total"] >= 1
+
+        stored = list_body["results"][0]
+        assert stored["rule_id"] == "COR-DICT-GROUP"
+        assert stored["matched"] is True
+        # Grouping evidence must survive persistence and retrieval
+        stored_evidence = stored["evidence"]
+        assert stored_evidence is not None
+        # matched_group should be JSON-serializable list form, not frozenset
+        json.dumps(stored_evidence)
+
+    def test_list_grouping_evidence_persistence(self, client, db_session, auth_headers):
+        """Evidence with list grouping survives PostgreSQL JSONB persistence and retrieval."""
+        org_id = _seed_org_and_permissions(db_session)
+        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
+
+        # Create a rule grouped by a list field
+        client.post(
+            "/api/v1/correlation/rules",
+            headers=headers,
+            json={
+                "rule_id": "COR-LIST-GROUP",
+                "name": "List Group Rule",
+                "timeframe_seconds": 300,
+                "group_by_fields": ["tags"],
+                "sequence": [
+                    {"step_id": "s1", "match_conditions": {"EventID": 1}},
+                ],
+            },
+        )
+
+        # Evaluate an event that matches
+        resp = client.post(
+            "/api/v1/correlation/evaluate",
+            headers=headers,
+            json={
+                "events": [
+                    {
+                        "EventID": 1,
+                        "event_time": "2026-12-28T10:00:00Z",
+                        "tags": ["a", "b", "c"],
+                    },
+                ],
+            },
+        )
+        assert resp.status_code == 200, f"Evaluate failed: {resp.text}"
+        body = resp.json()
+
+        # Response evidence must be valid JSON
+        assert body["matched_rules"] == 1
+        result = body["results"][0]
+        assert result["matched"] is True
+        evidence = result["evidence"]
+        import json
+        json_str = json.dumps(evidence)
+        assert "matched_group" in json_str
+
+        # Retrieve the stored result through the results API
+        list_resp = client.get("/api/v1/correlation/results", headers=headers)
+        assert list_resp.status_code == 200
+        list_body = list_resp.json()
+        assert list_body["total"] >= 1
+
+        stored = list_body["results"][0]
+        assert stored["rule_id"] == "COR-LIST-GROUP"
+        assert stored["matched"] is True
+        # Grouping evidence must survive persistence and retrieval
+        stored_evidence = stored["evidence"]
+        assert stored_evidence is not None
+        json.dumps(stored_evidence)
 
     def test_list_correlation_results(self, client, db_session, auth_headers):
         """GET /api/v1/correlation/results lists stored results."""

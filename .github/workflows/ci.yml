@@ -60,9 +60,17 @@ jobs:
 
       - name: Run database migrations
         env:
-          DATABASE_URL: postgresql+psycopg2://tacticfoundry_test:tacticfoundry_test_password@localhost:5432/tacticfoundry_test
+          DATABASE_URL: postgresql+psycopg2://tacticfoundry_test:***@localhost:5432/tacticfoundry_test
         run: |
           python -m alembic upgrade head
+
+      - name: Verify migration consistency
+        env:
+          DATABASE_URL: postgresql+psycopg2://tacticfoundry_test:***@localhost:5432/tacticfoundry_test
+        run: |
+          python -m alembic downgrade e6f7a8b9c0d1
+          python -m alembic upgrade head
+          python -m alembic check
 
       - name: Run tests
         env:

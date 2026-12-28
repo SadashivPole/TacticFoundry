@@ -678,98 +678,109 @@ class TestRegressionFixes:
             assert "exceeding the hard limit" in str(exc)
 
     def test_fix14_many_events_same_timestamp_non_matching_required(self):
-        """Many events with same timestamp and non-matching required step should exhaust budget."""
+        """Many events with same timestamp and non-matching required step should exhaust budget deterministically."""
         from tacticfoundry.detection.correlation import WorkBudgetExceeded
+        import tacticfoundry.detection.correlation as corr_mod
 
-        rule = CorrelationRule(
-            correlation_id="FIX-19a",
-            name="Non-Matching Required",
-            sequence=[
-                {"match_conditions": {"EventID": 999}, "required": True},
-            ],
-            timeframe_seconds=300,
-        )
-        events = [
-            {"EventID": 1, "event_time": "2026-12-28T10:00:00Z"}
-            for _ in range(20000)
-        ]
+        original_max = corr_mod.MAX_MATCH_OPERATIONS
+        corr_mod.MAX_MATCH_OPERATIONS = 50
         try:
-            result = rule.evaluate(events)
-            # If it doesn't raise, the budget prevented excessive work
-            assert result["matched"] is False
-        except WorkBudgetExceeded:
-            pass  # Budget correctly triggered
+            rule = CorrelationRule(
+                correlation_id="FIX-19a",
+                name="Non-Matching Required",
+                sequence=[
+                    {"match_conditions": {"EventID": 999}, "required": True},
+                ],
+                timeframe_seconds=300,
+            )
+            events = [
+                {"EventID": 1, "event_time": "2026-12-28T10:00:00Z"}
+                for _ in range(200)
+            ]
+            with pytest.raises(WorkBudgetExceeded):
+                rule.evaluate(events)
+        finally:
+            corr_mod.MAX_MATCH_OPERATIONS = original_max
 
     def test_fix14_many_events_optional_steps(self):
-        """Many events with optional steps should respect budget."""
+        """Many events with optional steps should exhaust budget deterministically."""
         from tacticfoundry.detection.correlation import WorkBudgetExceeded
+        import tacticfoundry.detection.correlation as corr_mod
 
-        rule = CorrelationRule(
-            correlation_id="FIX-19b",
-            name="Optional Steps Budget",
-            sequence=[
-                {"match_conditions": {"EventID": 1}, "required": False},
-                {"match_conditions": {"EventID": 999}, "required": True},
-            ],
-            timeframe_seconds=300,
-        )
-        events = [
-            {"EventID": 1, "event_time": "2026-12-28T10:00:00Z"}
-            for _ in range(20000)
-        ]
+        original_max = corr_mod.MAX_MATCH_OPERATIONS
+        corr_mod.MAX_MATCH_OPERATIONS = 50
         try:
-            result = rule.evaluate(events)
-            assert result["matched"] is False
-        except WorkBudgetExceeded:
-            pass
+            rule = CorrelationRule(
+                correlation_id="FIX-19b",
+                name="Optional Steps Budget",
+                sequence=[
+                    {"match_conditions": {"EventID": 1}, "required": False},
+                    {"match_conditions": {"EventID": 999}, "required": True},
+                ],
+                timeframe_seconds=300,
+            )
+            events = [
+                {"EventID": 1, "event_time": "2026-12-28T10:00:00Z"}
+                for _ in range(200)
+            ]
+            with pytest.raises(WorkBudgetExceeded):
+                rule.evaluate(events)
+        finally:
+            corr_mod.MAX_MATCH_OPERATIONS = original_max
 
     def test_fix14_match_any_no_matching_event(self):
-        """Rule-level match_any with no matching event should respect budget."""
+        """Rule-level match_any with no matching event should exhaust budget deterministically."""
         from tacticfoundry.detection.correlation import WorkBudgetExceeded
+        import tacticfoundry.detection.correlation as corr_mod
 
-        rule = CorrelationRule(
-            correlation_id="FIX-19c",
-            name="Match Any No Match",
-            match_any=True,
-            sequence=[
-                {"match_conditions": {"EventID": 999}, "required": True},
-                {"match_conditions": {"EventID": 998}, "required": True},
-            ],
-            timeframe_seconds=300,
-        )
-        events = [
-            {"EventID": 1, "event_time": "2026-12-28T10:00:00Z"}
-            for _ in range(20000)
-        ]
+        original_max = corr_mod.MAX_MATCH_OPERATIONS
+        corr_mod.MAX_MATCH_OPERATIONS = 50
         try:
-            result = rule.evaluate(events)
-            assert result["matched"] is False
-        except WorkBudgetExceeded:
-            pass
+            rule = CorrelationRule(
+                correlation_id="FIX-19c",
+                name="Match Any No Match",
+                match_any=True,
+                sequence=[
+                    {"match_conditions": {"EventID": 999}, "required": True},
+                    {"match_conditions": {"EventID": 998}, "required": True},
+                ],
+                timeframe_seconds=300,
+            )
+            events = [
+                {"EventID": 1, "event_time": "2026-12-28T10:00:00Z"}
+                for _ in range(200)
+            ]
+            with pytest.raises(WorkBudgetExceeded):
+                rule.evaluate(events)
+        finally:
+            corr_mod.MAX_MATCH_OPERATIONS = original_max
 
     def test_fix14_multiple_overlapping_windows(self):
-        """Multiple overlapping windows should respect budget."""
+        """Multiple overlapping windows should exhaust budget deterministically."""
         from tacticfoundry.detection.correlation import WorkBudgetExceeded
+        import tacticfoundry.detection.correlation as corr_mod
 
-        rule = CorrelationRule(
-            correlation_id="FIX-19d",
-            name="Overlapping Windows",
-            sequence=[
-                {"match_conditions": {"EventID": 1}, "required": True},
-                {"match_conditions": {"EventID": 2}, "required": True},
-            ],
-            timeframe_seconds=300,
-        )
-        # Events that could create many overlapping windows but never complete the sequence
-        events = [
-            {"EventID": 1, "event_time": f"2026-12-28T10:{i:02d}:00Z"}
-            for i in range(60)
-        ]
+        original_max = corr_mod.MAX_MATCH_OPERATIONS
+        corr_mod.MAX_MATCH_OPERATIONS = 50
         try:
-            result = rule.evaluate(events)
-            assert result["matched"] is False
-        except WorkBudgetExceeded:
-            pass
+            rule = CorrelationRule(
+                correlation_id="FIX-19d",
+                name="Overlapping Windows",
+                sequence=[
+                    {"match_conditions": {"EventID": 1}, "required": True},
+                    {"match_conditions": {"EventID": 2}, "required": True},
+                ],
+                timeframe_seconds=300,
+            )
+            # Events that could create many overlapping windows but never complete the sequence
+            events = [
+                {"EventID": 1, "event_time": f"2026-12-28T10:{i:02d}:00Z"}
+                for i in range(60)
+            ]
+            with pytest.raises(WorkBudgetExceeded):
+                rule.evaluate(events)
+        finally:
+            corr_mod.MAX_MATCH_OPERATIONS = original_max
 
     def test_fix14_successful_sequence_under_budget(self):
         """A normal successful sequence should work within budget."""

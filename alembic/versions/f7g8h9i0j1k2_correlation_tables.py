@@ -43,8 +43,9 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("rule_id"),
     )
+    op.create_index("ix_correlation_rules_rule_id", "correlation_rules", ["rule_id"], unique=True)
     op.create_index("ix_correlation_rules_severity", "correlation_rules", ["severity"])
-    op.create_index("ix_correlation_rules_owner", "correlation_rules", ["owner_id"])
+    op.create_index("ix_correlation_rules_owner_id", "correlation_rules", ["owner_id"])
 
     op.create_table(
         "correlation_results",
@@ -60,8 +61,8 @@ def upgrade() -> None:
         sa.Column("event_count", sa.Integer(), nullable=False, default=0),
         sa.Column("groups_evaluated", sa.Integer(), nullable=False, default=0),
         sa.Column("severity", sa.String(length=50), nullable=False, default="medium"),
-        sa.Column("mitre_tactic", sa.String(length=100), nullable=True),
-        sa.Column("mitre_technique", sa.String(length=100), nullable=True),
+        sa.Column("mitre_tactic", sa.String(length=100), nullable=True, index=True),
+        sa.Column("mitre_technique", sa.String(length=100), nullable=True, index=True),
         sa.ForeignKeyConstraint(["correlation_rule_id"], ["correlation_rules.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
@@ -80,6 +81,7 @@ def downgrade() -> None:
     op.drop_index("ix_correlation_results_rule_id", table_name="correlation_results")
     op.drop_index("ix_correlation_results_correlation_rule_id", table_name="correlation_results")
     op.drop_table("correlation_results")
-    op.drop_index("ix_correlation_rules_owner", table_name="correlation_rules")
+    op.drop_index("ix_correlation_rules_owner_id", table_name="correlation_rules")
     op.drop_index("ix_correlation_rules_severity", table_name="correlation_rules")
+    op.drop_index("ix_correlation_rules_rule_id", table_name="correlation_rules")
     op.drop_table("correlation_rules")

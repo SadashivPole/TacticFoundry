@@ -18,6 +18,35 @@ Milestones (M0–M21) with measurable acceptance criteria. Status is updated in 
 | M10 | Detection deployment lifecycle | Planned |
 | M11 | Alert management and correlation | Planned |
 | M12 | Playbook engine | Planned |
+
+## Module G: Detection & Correlation Engine
+
+Status: **Implemented** (unit tested)
+
+Capabilities:
+- Multi-event ordered sequence correlation
+- Configurable time windows (timeframe_seconds)
+- Attribute-based grouping (user, host, IP, process)
+- Multiple matching conditions per step
+- Sigma-compatible detection evaluation (Module C reuse)
+- Correlation evidence and matched-event references
+- Severity and MITRE ATT&CK context
+- Safe timestamp handling (missing, malformed, out-of-order)
+- Protection against unbounded event processing (max_events)
+- Authenticated API: CRUD rules, evaluate, results
+- RBAC: correlation:read/create/update/delete
+- DB models: correlation_rules, correlation_results
+- Alembic migration: f7g8h9i0j1k2
+
+API endpoints:
+- POST /api/v1/correlation/rules
+- GET /api/v1/correlation/rules
+- GET /api/v1/correlation/rules/{rule_id}
+- PUT /api/v1/correlation/rules/{rule_id}
+- DELETE /api/v1/correlation/rules/{rule_id}
+- POST /api/v1/correlation/evaluate
+- GET /api/v1/correlation/results
+- GET /api/v1/correlation/results/{result_id}
 | M13 | Incident management and evidence | Planned |
 | M14 | Controlled response integrations | Planned |
 | M15 | Threat intelligence | Planned |

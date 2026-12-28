@@ -1,43 +1,401 @@
-"""Module G: Detection & Correlation Engine.
+"""
+Module G: Detection & Correlation Engine.
 
-Correlates multiple ingested events over time or sequence to detect complex multi-stage attacks.
+Correlates multiple ingested events over time or sequence to detect complex
+multi-stage attacks. Supports ordered sequence detection, timestamp-aware
+correlation windows, attribute-based grouping, multiple matching conditions,
+Sigma-compatible rule evaluation, correlation evidence, severity and MITRE
+ATT&CK context, safe timestamp handling, and protection against unbounded
+event processing.
+
+This module performs detection and correlation only. It does NOT create
+alerts, incidents, or execute response actions — those are handled by
+Modules H, I, and J respectively.
 """
 
 from __future__ import annotations
 
-from typing import Any
+from datetime import datetime, timezone, timedelta
+from typing import Any, Optional
+
+from tacticfoundry.detection.evaluator import evaluate_rule
+
+
+def _parse_timestamp(value: Any) -> Optional[datetime]:
+    """Parse a timestamp value into a timezone-aware UTC datetime.
+
+    Handles:
+    - datetime objects (naive -> UTC, aware -> converted to UTC)
+    - ISO 8601 strings
+    - Unix timestamps (int/float)
+    - None / missing / malformed -> None
+
+    Never raises for malformed input; returns None so callers can decide
+    how to handle events without usable timestamps.
+    """
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+    if isinstance(value, (int, float)):
+        try:
+            return datetime.fromtimestamp(value, tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return None
+    if isinstance(value, str):
+        s = value.strip()
+        if not s:
+            return None
+        try:
+            dt = datetime.fromisoformat(s)
+            if dt.tzinfo is None:
+                return dt.replace(tzinfo=timezone.utc)
+            return dt.astimezone(timezone.utc)
+        except ValueError:
+            pass
+        try:
+            return datetime.fromtimestamp(float(s), tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return None
+    return None
+
+
+def _get_field(data: dict[str, Any], field: str) -> Any:
+    """Get a field value from a nested dict using dot notation.
+
+    Returns None if the field path does not exist.
+    """
+    parts = field.split(".")
+    current: Any = data
+    for part in parts:
+        if isinstance(current, dict) and part in current:
+            current = current[part]
+        else:
+            return None
+    return current
+
+
+def _parse_field_op(field: str) -> tuple[str, str]:
+    """Split a Sigma-style field name into (base_field, operator).
+
+    'CommandLine|contains' -> ('CommandLine', 'contains')
+    'EventID' -> ('EventID', '')
+    """
+    if "|" in field:
+        base, op = field.rsplit("|", 1)
+        return base, op
+    return field, ""
+
+
+def _condition_matches(actual: Any, expected: Any, op: str) -> bool:
+    """Evaluate a single field condition against an actual value.
+
+    Operators (Sigma-compatible):
+    - (empty)   exact equality
+    - contains  substring match (case-insensitive)
+    - icontains case-insensitive substring match (alias for contains)
+    - startswith prefix match
+    - endswith  suffix match
+    - contains_all  all substrings must be present
+    - contains_any  any substring must be present
+    """
+    if op == "" or op == "eq":
+        if isinstance(expected, list):
+            return actual in expected
+        return actual == expected
+    if op in ("contains", "icontains"):
+        if actual is None:
+            return False
+        if isinstance(expected, list):
+            return all(str(e).lower() in str(actual).lower() for e in expected)
+        return str(expected).lower() in str(actual).lower()
+    if op == "startswith":
+        if actual is None:
+            return False
+        if isinstance(expected, list):
+            return all(str(actual).lower().startswith(str(e).lower()) for e in expected)
+        return str(actual).lower().startswith(str(expected).lower())
+    if op == "endswith":
+        if actual is None:
+            return False
+        if isinstance(expected, list):
+            return all(str(actual).lower().endswith(str(e).lower()) for e in expected)
+        return str(actual).lower().endswith(str(expected).lower())
+    if op == "contains_all":
+        if actual is None:
+            return False
+        if isinstance(expected, str):
+            expected = [expected]
+        return all(str(e).lower() in str(actual).lower() for e in expected)
+    if op == "contains_any":
+        if actual is None:
+            return False
+        if isinstance(expected, str):
+            expected = [expected]
+        return any(str(e).lower() in str(actual).lower() for e in expected)
+    return actual == expected
+
+
+def _step_conditions_match(event: dict[str, Any], step: dict[str, Any]) -> bool:
+    """Determine whether an event matches a correlation step's conditions.
+
+    A step may specify:
+    - match_conditions: dict of field -> expected value (with optional |op)
+    - match_any: if True, any matching condition suffices; if False (default),
+      all conditions must match
+    - detection: optional Sigma-style detection dict evaluated via evaluate_rule
+
+    Returns True if the step matches the event.
+    """
+    match_conditions = step.get("match_conditions") or {}
+    match_any = step.get("match_any", False)
+    detection = step.get("detection")
+
+    condition_results: list[bool] = []
+
+    for field_expr, expected in match_conditions.items():
+        base_field, op = _parse_field_op(field_expr)
+        actual_val = _get_field(event, base_field)
+        condition_results.append(_condition_matches(actual_val, expected, op))
+
+    if detection is not None and isinstance(detection, dict):
+        condition_results.append(evaluate_rule(detection, event))
+
+    if not condition_results:
+        return True
+
+    if match_any:
+        return any(condition_results)
+    return all(condition_results)
+
+
+def _group_key(event: dict[str, Any], group_by_fields: list[str]) -> tuple:
+    """Compute a grouping key for an event based on the specified fields.
+
+    Missing fields produce None components.
+    """
+    return tuple(_get_field(event, f) for f in group_by_fields)
+
+
+def _sort_events_by_time(
+    events: list[dict[str, Any]],
+) -> list[tuple[Optional[datetime], dict[str, Any]]]:
+    """Sort events by parsed timestamp, stable for equal timestamps.
+
+    Events with unparseable timestamps are sorted to the end.
+    """
+    decorated: list[tuple[Optional[datetime], dict[str, Any]]] = []
+    for ev in events:
+        ts = _parse_timestamp(
+            _get_field(ev, "event_time")
+            or ev.get("timestamp")
+            or ev.get("@timestamp")
+        )
+        decorated.append((ts, ev))
+    decorated.sort(
+        key=lambda x: (
+            x[0] is None,
+            x[0] if x[0] is not None else datetime.min.replace(tzinfo=timezone.utc),
+        )
+    )
+    return decorated
 
 
 class CorrelationRule:
-    """A rule that correlates multiple events."""
+    """A correlation rule that matches ordered event sequences within a time window."""
 
     def __init__(
         self,
         correlation_id: str,
         name: str,
         sequence: list[dict[str, Any]],
+        *,
+        description: str | None = None,
         timeframe_seconds: int = 300,
+        max_events: int = 10000,
+        group_by_fields: list[str] | None = None,
+        severity: str = "medium",
+        mitre_tactic: str | None = None,
+        mitre_technique: str | None = None,
+        mitre_technique_sub: str | None = None,
+        tags: list[str] | None = None,
+        references: list[str] | None = None,
+        is_enabled: bool = True,
     ):
         self.correlation_id = correlation_id
         self.name = name
-        self.sequence = sequence  # List of event match criteria
+        self.description = description
+        self.sequence = sequence
         self.timeframe_seconds = timeframe_seconds
+        self.max_events = max_events
+        self.group_by_fields = group_by_fields or []
+        self.severity = severity
+        self.mitre_tactic = mitre_tactic
+        self.mitre_technique = mitre_technique
+        self.mitre_technique_sub = mitre_technique_sub
+        self.tags = tags or []
+        self.references = references or []
+        self.is_enabled = is_enabled
 
-    def evaluate(self, events: list[dict[str, Any]]) -> bool:
-        """Evaluate whether a stream of events matches the correlation sequence in order."""
-        if not self.sequence or not events:
-            return False
+    def _match_sequence_in_window(
+        self,
+        window_events: list[tuple[Optional[datetime], dict[str, Any]]],
+    ) -> tuple[bool, list[dict[str, Any]]]:
+        """Attempt to match the ordered sequence within a time-sorted window.
 
-        seq_idx = 0
-        for event in events:
-            current_criteria = self.sequence[seq_idx]
-            match = True
-            for k, expected in current_criteria.items():
-                if event.get(k) != expected:
-                    match = False
+        Returns (matched, matched_events).
+        """
+        if not self.sequence:
+            return False, []
+
+        matched_events: list[dict[str, Any]] = []
+        search_idx = 0
+
+        for step in self.sequence:
+            found = False
+            for i in range(search_idx, len(window_events)):
+                _, ev = window_events[i]
+                if _step_conditions_match(ev, step):
+                    matched_events.append(ev)
+                    search_idx = i + 1
+                    found = True
                     break
-            if match:
-                seq_idx += 1
-                if seq_idx >= len(self.sequence):
-                    return True
-        return False
+            if not found:
+                return False, []
+
+        return True, matched_events
+
+    def evaluate(self, events: list[dict[str, Any]]) -> dict[str, Any]:
+        """Evaluate correlation against a list of events.
+
+        Returns a result dict with matched status, matched events, and evidence.
+        """
+        result: dict[str, Any] = {
+            "matched": False,
+            "correlation_id": self.correlation_id,
+            "rule_id": self.correlation_id,
+            "rule_name": self.name,
+            "description": self.description,
+            "severity": self.severity,
+            "mitre_tactic": self.mitre_tactic,
+            "mitre_technique": self.mitre_technique,
+            "mitre_technique_sub": self.mitre_technique_sub,
+            "matched_events": [],
+            "evidence": {
+                "timeframe_seconds": self.timeframe_seconds,
+                "group_by_fields": self.group_by_fields,
+                "groups_evaluated": 0,
+                "total_events_received": len(events),
+                "truncated": False,
+                "match_window_seconds": None,
+                "first_event_time": None,
+                "last_event_time": None,
+            },
+            "event_count": 0,
+            "groups_evaluated": 0,
+            "truncated": False,
+        }
+
+        if not self.is_enabled:
+            result["evidence"]["disabled"] = True
+            return result
+
+        if not events:
+            return result
+
+        truncated = False
+        working_events = events
+        if len(events) > self.max_events:
+            working_events = events[: self.max_events]
+            truncated = True
+            result["truncated"] = True
+            result["evidence"]["truncated"] = True
+
+        result["event_count"] = len(working_events)
+
+        parsed_events = _sort_events_by_time(working_events)
+
+        real_times = [t for t, _ in parsed_events if t is not None]
+        if real_times:
+            result["evidence"]["first_event_time"] = real_times[0].isoformat()
+            result["evidence"]["last_event_time"] = real_times[-1].isoformat()
+
+        if self.group_by_fields:
+            groups: dict[tuple, list[tuple[Optional[datetime], dict[str, Any]]]] = {}
+            for ts, ev in parsed_events:
+                key = _group_key(ev, self.group_by_fields)
+                groups.setdefault(key, []).append((ts, ev))
+        else:
+            groups = {"__ungrouped__": parsed_events}
+
+        result["groups_evaluated"] = len(groups)
+        result["evidence"]["groups_evaluated"] = len(groups)
+
+        timeframe = timedelta(seconds=self.timeframe_seconds)
+
+        for group_key, group_events in groups.items():
+            n = len(group_events)
+            right = 0
+            for left in range(n):
+                if right < left:
+                    right = left
+                left_ts = group_events[left][0]
+                while right < n:
+                    right_ts = group_events[right][0]
+                    if left_ts is None or right_ts is None:
+                        right += 1
+                        continue
+                    if (right_ts - left_ts) <= timeframe:
+                        right += 1
+                    else:
+                        break
+                window = group_events[left:right]
+                if len(window) < len(self.sequence):
+                    continue
+                matched, matched_events = self._match_sequence_in_window(window)
+                if matched:
+                    result["matched"] = True
+                    result["matched_events"] = matched_events
+                    match_times = [
+                        _parse_timestamp(
+                            _get_field(ev, "event_time")
+                            or ev.get("timestamp")
+                            or ev.get("@timestamp")
+                        )
+                        for ev in matched_events
+                    ]
+                    real_match_times = [t for t in match_times if t is not None]
+                    if real_match_times:
+                        span = (max(real_match_times) - min(real_match_times)).total_seconds()
+                        result["evidence"]["match_window_seconds"] = span
+                    result["evidence"]["matched_group"] = (
+                        list(group_key) if self.group_by_fields else "ungrouped"
+                    )
+                    result["evidence"]["steps_matched"] = len(self.sequence)
+                    return result
+
+        return result
+
+
+def correlate_events(
+    events: list[dict[str, Any]],
+    rules: list[CorrelationRule],
+) -> list[dict[str, Any]]:
+    """Evaluate multiple correlation rules against a set of events.
+
+    Returns a list of result dicts (one per rule).
+    """
+    return [rule.evaluate(events) for rule in rules if rule.is_enabled]
+
+
+__all__ = [
+    "CorrelationRule",
+    "correlate_events",
+    "_parse_timestamp",
+    "_get_field",
+    "_step_conditions_match",
+    "_group_key",
+    "_sort_events_by_time",
+]

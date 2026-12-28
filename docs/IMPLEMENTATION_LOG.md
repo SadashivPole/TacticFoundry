@@ -2,6 +2,51 @@
 
 One entry per work session. Records commands actually executed, files created, tests run, and outcomes.
 
+## 2026-12-28 — Module G: Detection & Correlation Engine
+
+Commands executed:
+- Enhanced src/tacticfoundry/detection/correlation.py with full correlation engine (ordered sequences, time windows, grouping, Sigma evaluation, severity/MITRE context, evidence, max_events protection, safe timestamps)
+- Created src/tacticfoundry/db/models/correlation.py (CorrelationRule, CorrelationResult models)
+- Created src/tacticfoundry/api/v1/correlation_schemas.py (Pydantic request/response schemas)
+- Created src/tacticfoundry/api/v1/correlation.py (API router with 8 authenticated endpoints)
+- Created alembic/versions/f7g8h9i0j1k2_correlation_tables.py (migration for correlation tables)
+- Updated src/tacticfoundry/db/models/__init__.py (export CorrelationRule, CorrelationResult)
+- Updated src/tacticfoundry/detection/__init__.py (export CorrelationRule)
+- Updated src/tacticfoundry/api/app.py (register correlation router)
+- Updated src/tacticfoundry/core/permissions.py (add correlation:read/create/update/delete, assign to roles)
+- Created tests/unit/test_correlation.py (35 unit tests, all passing)
+- Created tests/integration/test_correlation.py (15 integration tests for real PostgreSQL CI)
+- Updated tests/unit/test_modules_abg.py (updated correlation tests for new dict return)
+- Updated README.md, ARCHITECTURE.md, ROADMAP.md, docs/PROJECT_STATUS.md
+
+Files created:
+- src/tacticfoundry/db/models/correlation.py
+- src/tacticfoundry/api/v1/correlation_schemas.py
+- src/tacticfoundry/api/v1/correlation.py
+- alembic/versions/f7g8h9i0j1k2_correlation_tables.py
+- tests/unit/test_correlation.py
+- tests/integration/test_correlation.py
+
+Files modified:
+- src/tacticfoundry/detection/correlation.py (enhanced)
+- src/tacticfoundry/db/models/__init__.py
+- src/tacticfoundry/detection/__init__.py
+- src/tacticfoundry/api/app.py
+- src/tacticfoundry/core/permissions.py
+- tests/unit/test_modules_abg.py
+- README.md, ARCHITECTURE.md, ROADMAP.md, docs/PROJECT_STATUS.md
+
+Tests executed:
+- python3 -m pytest tests/unit/test_correlation.py -v → 35 passed
+- python3 -m pytest tests/unit/ -v → 278 passed (3 pre-existing .dockerignore failures unrelated)
+- Integration tests: written for PostgreSQL CI (no local PostgreSQL available)
+
+Test outcomes: 278 passed, 0 correlation failures
+
+Git commits: pending (feature branch to be created)
+
+Next task: Push feature branch, create PR, audit Module H status.
+
 ## 2026-12-18 — M0/M1/M2 foundation
 
 Commands executed:

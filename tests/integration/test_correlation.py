@@ -24,6 +24,7 @@ from tacticfoundry.db.models import (
     UserRole,
 )
 from tacticfoundry.detection.correlation import CorrelationRule as EngineRule
+from tests.integration.helpers import make_user_and_session as _make_user_and_session
 
 
 def _seed_org_and_permissions(db_session) -> str:
@@ -82,7 +83,7 @@ def _seed_org_and_permissions(db_session) -> str:
     return str(org.id)
 
 
-def _make_user_and_session(db_session, org_id: str) -> tuple[str, str, str]:
+def _make_correlation_user_and_session(db_session, org_id: str) -> tuple[str, str, str]:
     """Create a test user with correlation permissions and a session.
 
     Returns (composite_token, csrf_raw, user_id).
@@ -148,7 +149,7 @@ class TestCorrelationRuleAPI:
     def test_create_correlation_rule(self, client, db_session, auth_headers):
         """POST /api/v1/correlation/rules creates a new rule."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, _ = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         resp = client.post(
@@ -191,7 +192,7 @@ class TestCorrelationRuleAPI:
     def test_create_correlation_rule_duplicate_id(self, client, db_session, auth_headers):
         """POST /api/v1/correlation/rules rejects duplicate rule_id."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, _ = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         client.post(
@@ -217,7 +218,7 @@ class TestCorrelationRuleAPI:
     def test_list_correlation_rules(self, client, db_session, auth_headers):
         """GET /api/v1/correlation/rules lists rules."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, _ = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         for i in range(3):
@@ -240,7 +241,7 @@ class TestCorrelationRuleAPI:
     def test_get_correlation_rule(self, client, db_session, auth_headers):
         """GET /api/v1/correlation/rules/{rule_id} returns a single rule."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, _ = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         client.post(
@@ -262,7 +263,7 @@ class TestCorrelationRuleAPI:
     def test_get_correlation_rule_not_found(self, client, db_session, auth_headers):
         """GET /api/v1/correlation/rules/{rule_id} returns 404 for missing rule."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, _ = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         resp = client.get("/api/v1/correlation/rules/NONEXISTENT", headers=headers)
@@ -271,7 +272,7 @@ class TestCorrelationRuleAPI:
     def test_update_correlation_rule(self, client, db_session, auth_headers):
         """PUT /api/v1/correlation/rules/{rule_id} updates a rule."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, _ = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         client.post(
@@ -298,7 +299,7 @@ class TestCorrelationRuleAPI:
     def test_delete_correlation_rule(self, client, db_session, auth_headers):
         """DELETE /api/v1/correlation/rules/{rule_id} deletes a rule."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, _ = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         client.post(
@@ -324,7 +325,7 @@ class TestCorrelationEvaluateAPI:
     def test_evaluate_correlation_match(self, client, db_session, auth_headers):
         """POST /api/v1/correlation/evaluate returns match results."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, _ = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         # Create a correlation rule first
@@ -366,7 +367,7 @@ class TestCorrelationEvaluateAPI:
     def test_evaluate_correlation_no_match(self, client, db_session, auth_headers):
         """POST /api/v1/correlation/evaluate returns no match when sequence missing."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, _ = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         client.post(
@@ -401,7 +402,7 @@ class TestCorrelationEvaluateAPI:
     def test_evaluate_empty_events(self, client, db_session, auth_headers):
         """POST /api/v1/correlation/evaluate with empty events."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, _ = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         resp = client.post(
@@ -421,7 +422,7 @@ class TestCorrelationEventLimits:
     def test_evaluate_too_many_events_returns_413(self, client, db_session, auth_headers):
         """POST /api/v1/correlation/evaluate with too many events returns 413."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, _ = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         from tacticfoundry.detection.correlation import MAX_REQUEST_EVENTS
@@ -439,7 +440,7 @@ class TestCorrelationEventLimits:
     def test_evaluate_within_limits_succeeds(self, client, db_session, auth_headers):
         """POST /api/v1/correlation/evaluate within limits succeeds."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, _ = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         # Create a rule
@@ -468,7 +469,7 @@ class TestCorrelationOwnerIdProtection:
     def test_update_cannot_change_owner_id(self, client, db_session, auth_headers):
         """PUT /api/v1/correlation/rules/{rule_id} cannot change owner_id."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, user_id = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, user_id = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         # Create a rule - owner is the current user
@@ -502,7 +503,7 @@ class TestCorrelationOwnerIdProtection:
     def test_create_sets_owner_from_current_user(self, client, db_session, auth_headers):
         """POST /api/v1/correlation/rules sets owner_id from current_user.id."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, user_id = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, user_id = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         resp = client.post(
@@ -522,7 +523,7 @@ class TestCorrelationOwnerIdProtection:
     def test_create_rejects_owner_id_in_body(self, client, db_session, auth_headers):
         """POST /api/v1/correlation/rules should ignore owner_id in request body."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, user_id = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, user_id = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         # Try to pass a different owner_id in the body
@@ -541,7 +542,7 @@ class TestCorrelationOwnerIdProtection:
     def test_update_ignores_owner_id(self, client, db_session, auth_headers):
         """PUT /api/v1/correlation/rules/{rule_id} ignores owner_id in request body."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, user_id = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, user_id = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         # Create a rule
@@ -576,7 +577,7 @@ class TestCorrelationEventLimits:
     def test_evaluate_too_many_events_returns_413(self, client, db_session, auth_headers):
         """POST /api/v1/correlation/evaluate with too many events returns 413."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, _ = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         from tacticfoundry.detection.correlation import MAX_REQUEST_EVENTS
@@ -593,7 +594,7 @@ class TestCorrelationEventLimits:
     def test_evaluate_too_many_rules_returns_413(self, client, db_session, auth_headers):
         """POST /api/v1/correlation/evaluate with too many rules returns 413."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, _ = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         from tacticfoundry.detection.correlation import MAX_RULES_PER_REQUEST
@@ -620,7 +621,7 @@ class TestCorrelationEventLimits:
     def test_evaluate_within_limits_succeeds(self, client, db_session, auth_headers):
         """POST /api/v1/correlation/evaluate within limits succeeds."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, _ = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         client.post(
@@ -655,7 +656,7 @@ class TestCorrelationWorkBudgetAPI:
         corr_mod.MAX_MATCH_OPERATIONS = 10
         try:
             org_id = _seed_org_and_permissions(db_session)
-            composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+            composite_token, csrf_raw, _ = _make_correlation_user_and_session(db_session, org_id)
             headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
             # Create a rule that will match many events
@@ -698,7 +699,7 @@ class TestCorrelationJsonbPersistence:
     def test_dict_grouping_evidence_persistence(self, client, db_session, auth_headers):
         """Evidence with dict grouping survives PostgreSQL JSONB persistence and retrieval."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, _ = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         # Create a rule grouped by a nested dictionary field
@@ -765,7 +766,7 @@ class TestCorrelationJsonbPersistence:
     def test_list_grouping_evidence_persistence(self, client, db_session, auth_headers):
         """Evidence with list grouping survives PostgreSQL JSONB persistence and retrieval."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, _ = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         # Create a rule grouped by a list field
@@ -830,7 +831,7 @@ class TestCorrelationJsonbPersistence:
     def test_list_correlation_results(self, client, db_session, auth_headers):
         """GET /api/v1/correlation/results lists stored results."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, _ = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         # Create a rule and evaluate to generate a result
@@ -857,7 +858,7 @@ class TestCorrelationJsonbPersistence:
     def test_get_correlation_result_not_found(self, client, db_session, auth_headers):
         """GET /api/v1/correlation/results/{id} returns 404 for missing result."""
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, _ = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, _ = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         resp = client.get("/api/v1/correlation/results/00000000-0000-0000-0000-000000000000", headers=headers)
@@ -1060,7 +1061,7 @@ class TestRegressionFix32:
         from tacticfoundry.core.config import settings
 
         org_id = _seed_org_and_permissions(db_session)
-        composite_token, csrf_raw, user_id = _make_user_and_session(db_session, org_id)
+        composite_token, csrf_raw, user_id = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
 
         # Verify the org used matches settings.organization_name

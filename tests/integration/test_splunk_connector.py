@@ -5,9 +5,7 @@ Runs against a real PostgreSQL database via the test fixtures.
 
 from __future__ import annotations
 
-from uuid import uuid4
-
-from tacticfoundry.tests.integration.helpers import make_user_and_session as _make_user_and_session
+from tests.integration.helpers import make_user_and_session as _make_user_and_session
 
 
 SPLUNK_HEC_PAYLOAD = {

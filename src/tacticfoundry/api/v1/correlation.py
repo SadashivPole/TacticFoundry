@@ -308,8 +308,6 @@ def evaluate_correlation(
     results for each rule. This is detection-only: no alerts, incidents,
     or response actions are created.
     """
-    # Enforce hard request-level event limit
-    event_count = len(request.events)
     # Load rules from DB with a hard limit before materializing
     query = select(CorrelationRule).where(CorrelationRule.is_enabled == True)  # noqa: E712
     if request.rule_ids:

@@ -17,6 +17,8 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.12", "3.13", "3.14"]
+    env:
+      DATABASE_URL: postgresql+psycopg2://tacticfoundry_test:tacticfoundry_test_password@localhost:5432/tacticfoundry_test
     services:
       postgres:
         image: postgres:15-alpine
@@ -59,12 +61,14 @@ jobs:
           exit 1
 
       - name: Run database migrations
-        env:
-          DATABASE_URL: postgresql+psycopg2://tacticfoundry_test:tacticfoundry_test_password@localhost:5432/tacticfoundry_test
         run: |
           python -m alembic upgrade head
 
+      - name: Verify migration consistency (Module G scoped)
+        run: |
+          python -m alembic downgrade e6f7a8b9c0d1
+          python -m alembic upgrade head
+          python -m alembic -x include_tables=correlation_rules,correlation_results check
+
       - name: Run tests
-        env:
-          DATABASE_URL: postgresql+psycopg2://tacticfoundry_test:tacticfoundry_test_password@localhost:5432/tacticfoundry_test
         run: pytest

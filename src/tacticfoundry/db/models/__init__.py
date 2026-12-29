@@ -2,6 +2,7 @@
 
 from tacticfoundry.db.models.alert import Alert, Incident  # noqa: F401
 from tacticfoundry.db.models.ai_suggestion import AISuggestion  # noqa: F401
+from tacticfoundry.db.models.correlation import CorrelationRule, CorrelationResult  # noqa: F401
 from tacticfoundry.db.models.audit_event import AuditEvent  # noqa: F401
 from tacticfoundry.db.models.base import TimestampMixin, UUIDMixin, utc_now  # noqa: F401
 from tacticfoundry.db.models.csrf_token import CsrfToken  # noqa: F401
@@ -25,6 +26,8 @@ __all__ = [
     "AISuggestion",
     "Alert",
     "AuditEvent",
+    "CorrelationRule",
+    "CorrelationResult",
     "CsrfToken",
     "DetectionRule",
     "Event",

@@ -43,7 +43,13 @@ class CorrelationStep(BaseModel):
 
 
 class CorrelationRuleCreate(BaseModel):
-    """Request to create a new correlation rule."""
+    """Request to create a new correlation rule.
+
+    Unexpected fields (e.g. caller-supplied owner_id) are rejected with
+    HTTP 422. Ownership is always assigned server-side from current_user.id.
+    """
+
+    model_config = ConfigDict(extra="forbid")
 
     rule_id: CorrelationIdStr = Field(description="Unique correlation rule identifier")
     name: NameStr = Field(description="Human-readable rule name")
@@ -83,7 +89,13 @@ class CorrelationRuleCreate(BaseModel):
 
 
 class CorrelationRuleUpdate(BaseModel):
-    """Request to update an existing correlation rule."""
+    """Request to update an existing correlation rule.
+
+    Unexpected fields (e.g. caller-supplied owner_id) are rejected with
+    HTTP 422 so protected fields cannot be submitted during updates.
+    """
+
+    model_config = ConfigDict(extra="forbid")
 
     name: NameStr | None = Field(default=None)
     description: str | None = Field(default=None)
@@ -151,11 +163,15 @@ class CorrelationRuleListResponse(BaseModel):
 
 
 class CorrelationEvaluateRequest(BaseModel):
-    """Request to evaluate correlation rules against a set of events."""
+    """Request to evaluate correlation rules against a set of events.
+
+    The schema does not impose a max_length on events; the hard cap
+    MAX_REQUEST_EVENTS is enforced in the endpoint via check_event_limits(),
+    which returns HTTP 413 for requests exceeding the limit.
+    """
 
     events: list[dict[str, Any]] = Field(
         description="List of event dicts to correlate",
-        max_length=50000,  # Schema-level cap aligned with MAX_REQUEST_EVENTS
     )
     rule_ids: list[str] | None = Field(
         default=None,

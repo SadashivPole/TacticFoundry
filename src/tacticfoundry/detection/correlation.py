@@ -204,12 +204,15 @@ def _canonicalize(value: Any) -> Any:
 def _jsonify(value: Any) -> Any:
     """Convert a canonicalized value back to a JSON-serializable form.
 
-    frozenset -> sorted list of [key, value] pairs
-    tuple -> list
+    dict -> dict (reconstructed from canonicalized frozenset of pairs)
+    list -> list (reconstructed from canonicalized tuple)
     scalars -> as-is
+
+    Recursively preserves nested dictionaries and lists so that grouping
+    evidence round-trips through JSONB unchanged.
     """
     if isinstance(value, frozenset):
-        return [[k, _jsonify(v)] for k, v in sorted(value)]
+        return {k: _jsonify(v) for k, v in sorted(value)}
     if isinstance(value, tuple):
         return [_jsonify(v) for v in value]
     return value

@@ -467,7 +467,11 @@ class TestCorrelationOwnerIdProtection:
     """Regression tests for Fix #6: prevent unauthorized owner_id reassignment."""
 
     def test_update_cannot_change_owner_id(self, client, db_session, auth_headers):
-        """PUT /api/v1/correlation/rules/{rule_id} cannot change owner_id."""
+        """PUT /api/v1/correlation/rules/{rule_id} cannot change owner_id.
+
+        Submitting owner_id in the request body is rejected with 422
+        (extra="forbid"), so ownership cannot be overridden by the caller.
+        """
         org_id = _seed_org_and_permissions(db_session)
         composite_token, csrf_raw, user_id = _make_correlation_user_and_session(db_session, org_id)
         headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
@@ -485,15 +489,22 @@ class TestCorrelationOwnerIdProtection:
         assert create_resp.status_code == 201
         original_owner = create_resp.json()["owner_id"]
 
-        # Try to update with a different owner_id
+        # Try to update with a different owner_id -> rejected by extra="forbid"
         resp = client.put(
             "/api/v1/correlation/rules/COR-OWNER",
             headers=headers,
             json={"owner_id": str(uuid4()), "name": "Still Same Owner"},
         )
+        assert resp.status_code == 422, f"Expected 422 for owner_id in update body, got {resp.status_code}"
+
+        # Update with a valid field only -> owner_id unchanged
+        resp = client.put(
+            "/api/v1/correlation/rules/COR-OWNER",
+            headers=headers,
+            json={"name": "Still Same Owner"},
+        )
         assert resp.status_code == 200, f"Update failed: {resp.text}"
         body = resp.json()
-        # owner_id should NOT have changed
         assert body["owner_id"] == original_owner, "owner_id was reassigned!"
 
 
@@ -642,6 +653,32 @@ class TestCorrelationEventLimits:
         assert resp.status_code == 200, f"Evaluate failed: {resp.text}"
 
 
+    def test_evaluate_exactly_max_request_events_succeeds(self, client, db_session, auth_headers):
+        """Exactly MAX_REQUEST_EVENTS events reaches the endpoint's limit check and succeeds."""
+        from tacticfoundry.detection.correlation import MAX_REQUEST_EVENTS
+
+        org_id = _seed_org_and_permissions(db_session)
+        composite_token, csrf_raw, _ = _make_correlation_user_and_session(db_session, org_id)
+        headers = _auth_headers(composite_token, csrf_raw, auth_headers["session_cookie_name"])
+
+        client.post(
+            "/api/v1/correlation/rules",
+            headers=headers,
+            json={
+                "rule_id": "COR-LIMIT-EXACT",
+                "name": "Limit Exact",
+                "sequence": [{"step_id": "s1", "match_conditions": {"EventID": 1}}],
+            },
+        )
+
+        events = [{"EventID": i} for i in range(MAX_REQUEST_EVENTS)]
+        resp = client.post(
+            "/api/v1/correlation/evaluate",
+            headers=headers,
+            json={"events": events},
+        )
+        assert resp.status_code == 200, f"Expected 200 for exactly {MAX_REQUEST_EVENTS} events, got {resp.status_code}: {resp.text}"
+
 
 
 class TestCorrelationWorkBudgetAPI:
@@ -744,7 +781,9 @@ class TestCorrelationJsonbPersistence:
         json_str = json.dumps(evidence)
         assert "matched_group" in json_str
         # Verify the response evidence contains the original grouped values
-        assert evidence["matched_group"] == [["key", "val"], ["nested", [["a", 1]]]]
+        # Canonicalized dicts are reconstructed as dicts (preserving nested
+        # structure), not as lists of key/value pairs.
+        assert evidence["matched_group"] == [{"key": "val", "nested": {"a": 1}}]
 
         # Retrieve the stored result through the results API
         list_resp = client.get("/api/v1/correlation/results", headers=headers)

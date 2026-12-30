@@ -153,9 +153,7 @@ CATALOG_ENTRY = RuleCatalogEntry(
     rule_id="sentinelforge.detection.disable_defender",
     name="Disable Windows Defender",
     version="1.0.0",
-    objective=(
-        "Detect Windows Defender disablement via Set-MpPreference or sc stop"
-    ),
+    objective=("Detect Windows Defender disablement via Set-MpPreference or sc stop"),
     category="defense_evasion",
     severity=Severity.HIGH,
     attack_tactic="Defense Impairment",

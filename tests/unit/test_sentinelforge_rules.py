@@ -6,13 +6,8 @@ Runs without PostgreSQL — uses only the detection engine base classes.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
-
-import pytest
 
 from tacticfoundry.sentinelforge_engine.base import (
-    DetectionResult,
-    Evidence,
     Severity,
 )
 from tacticfoundry.sentinelforge_engine.normalizer import (
@@ -20,7 +15,6 @@ from tacticfoundry.sentinelforge_engine.normalizer import (
     NetworkInfo,
     NormalizedEvent,
     ProcessInfo,
-    normalize,
 )
 from tacticfoundry.sentinelforge_engine.rules import (
     AutomatedDiscoveryBurstRule,
@@ -28,8 +22,8 @@ from tacticfoundry.sentinelforge_engine.rules import (
     DisableDefenderRule,
     EventLogClearingRule,
     FailedLoginBurstRule,
-    LolbinProxyExecutionRule,
     LocalAccountCreationRule,
+    LolbinProxyExecutionRule,
     PasswordSprayRule,
     ScheduledTaskRule,
     SuspiciousPowerShellRule,
@@ -88,7 +82,10 @@ def _make_event(
         network = NetworkInfo  # type: ignore[assignment]
 
     auth = None
-    if any(v is not None for v in (auth_outcome, auth_username, auth_method, auth_source_address)):
+    if any(
+        v is not None
+        for v in (auth_outcome, auth_username, auth_method, auth_source_address)
+    ):
         auth = AuthenticationInfo(
             outcome=auth_outcome,
             method=auth_method,
@@ -203,7 +200,7 @@ class TestSuspiciousPowerShellRule:
             host="host-1",
             process_name="powershell.exe",
             process_path="C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
-            command_line='powershell.exe -EncodedCommand aGVsbG8gd29ybGQ=',
+            command_line="powershell.exe -EncodedCommand aGVsbG8gd29ybGQ=",
         )
 
         results = rule.evaluate([event])
@@ -393,6 +390,7 @@ class TestC2BeaconRule:
                 )
             )
             from datetime import timedelta
+
             ts = ts + timedelta(seconds=intervals[i] if i < len(intervals) else 1)
 
         results = rule.evaluate(events)
@@ -451,7 +449,7 @@ class TestLocalAccountCreationRule:
             event_type="process.create",
             host="host-1",
             process_name="net.exe",
-            command_line='net user backdoor Password123 /add',
+            command_line="net user backdoor Password123 /add",
             pid=200,
         )
 
@@ -527,7 +525,7 @@ class TestDisableDefenderRule:
             event_type="process.create",
             host="host-1",
             process_name="powershell.exe",
-            command_line='Set-MpPreference -DisableRealtimeMonitoring $true',
+            command_line="Set-MpPreference -DisableRealtimeMonitoring $true",
             pid=200,
         )
 
@@ -543,7 +541,7 @@ class TestDisableDefenderRule:
             event_type="process.create",
             host="host-1",
             process_name="sc.exe",
-            command_line='sc stop WinDefend',
+            command_line="sc stop WinDefend",
             pid=200,
         )
 
@@ -628,7 +626,7 @@ class TestAutomatedDiscoveryBurstRule:
                 event_type="process.create",
                 host="host-1",
                 process_name="cmd.exe",
-                command_line=f"cmd.exe /c whoami",
+                command_line="cmd.exe /c whoami",
                 pid=100 + i,
             )
             for i in range(3)
@@ -698,7 +696,10 @@ class TestEvidenceTraceability:
         rule = FailedLoginBurstRule()
         rule.threshold = 3
 
-        raw_payload = {"custom_field": "sensitive_data", "event_type": "auth.login.failure"}
+        raw_payload = {
+            "custom_field": "sensitive_data",
+            "event_type": "auth.login.failure",
+        }
         now = datetime.now(UTC)
         events = [
             _make_event(

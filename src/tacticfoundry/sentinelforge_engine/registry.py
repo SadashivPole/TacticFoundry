@@ -9,8 +9,6 @@ No second database is introduced — uses TacticFoundry's PostgreSQL session.
 
 from __future__ import annotations
 
-from typing import Any
-
 from tacticfoundry.db.models import DetectionRule, Event
 from tacticfoundry.sentinelforge_engine.base import (
     DetectionResult,
@@ -23,8 +21,8 @@ from tacticfoundry.sentinelforge_engine.rules import (
     DisableDefenderRule,
     EventLogClearingRule,
     FailedLoginBurstRule,
-    LolbinProxyExecutionRule,
     LocalAccountCreationRule,
+    LolbinProxyExecutionRule,
     PasswordSprayRule,
     ScheduledTaskRule,
     SuspiciousPowerShellRule,
@@ -125,9 +123,9 @@ class SentinelForgeRuleRegistry(RuleRegistry):
                 rule.rule_id, rule.rule_id
             )
             existing = db.execute(
-                __import__("sqlalchemy").select(DetectionRule).where(
-                    DetectionRule.rule_id == tactic_id
-                )
+                __import__("sqlalchemy")
+                .select(DetectionRule)
+                .where(DetectionRule.rule_id == tactic_id)
             ).scalar_one_or_none()
 
             metadata = dict(rule.metadata)

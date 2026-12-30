@@ -99,7 +99,7 @@ class DetectionRule(ABC):
         self.metadata = metadata or {}
 
     @abstractmethod
-    def evaluate(self, events: list["NormalizedEvent"]) -> list[DetectionResult]:
+    def evaluate(self, events: list[NormalizedEvent]) -> list[DetectionResult]:
         """Evaluate the rule against normalized events.
 
         Returns a list of detection results, each with traceable evidence.
@@ -124,7 +124,7 @@ class RuleRegistry:
         """Register a detection rule."""
         self._rules[rule.rule_id] = rule
 
-    def register_catalog_entry(self, entry: "RuleCatalogEntry") -> None:
+    def register_catalog_entry(self, entry: RuleCatalogEntry) -> None:
         """Register a structured catalog entry for a detection rule."""
         self.catalog.register(entry)
 
@@ -136,7 +136,7 @@ class RuleRegistry:
         """Return all registered rules."""
         return list(self._rules.values())
 
-    def evaluate_all(self, events: list["NormalizedEvent"]) -> list[DetectionResult]:
+    def evaluate_all(self, events: list[NormalizedEvent]) -> list[DetectionResult]:
         """Evaluate every registered rule against ``events``."""
         results: list[DetectionResult] = []
         for rule in self._rules.values():
@@ -235,6 +235,6 @@ class DetectionCatalog:
 
 
 # Forward reference resolution for type hints in DetectionRule.evaluate
-from tacticfoundry.sentinelforge_engine.normalizer import NormalizedEvent  # noqa: E402
+from tacticfoundry.sentinelforge_engine.normalizer import NormalizedEvent
 
 DetectionRule.evaluate.__annotations__["events"] = list[NormalizedEvent]  # type: ignore[attr-defined]

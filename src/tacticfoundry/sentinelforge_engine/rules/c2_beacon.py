@@ -76,8 +76,18 @@ def _heuristic_pattern_tier(mean_interval: float) -> str:
 
 
 _APPLICATION_LAYER_PROTOCOLS = {
-    "http", "https", "dns", "smb", "ssh", "ftp", "smtp", "imap", "pop3",
-    "ntp", "snmp", "ldap",
+    "http",
+    "https",
+    "dns",
+    "smb",
+    "ssh",
+    "ftp",
+    "smtp",
+    "imap",
+    "pop3",
+    "ntp",
+    "snmp",
+    "ldap",
 }
 
 _STANDARD_PORTS = {
@@ -96,9 +106,22 @@ _STANDARD_PORTS = {
 }
 
 _SUSPICIOUS_PROCESSES = {
-    "powershell", "pwsh", "cmd", "cmd.exe", "powershell.exe", "pwsh.exe",
-    "certutil", "certutil.exe", "bitsadmin", "bitsadmin.exe",
-    "mshta", "mshta.exe", "wscript", "wscript.exe", "cscript", "cscript.exe",
+    "powershell",
+    "pwsh",
+    "cmd",
+    "cmd.exe",
+    "powershell.exe",
+    "pwsh.exe",
+    "certutil",
+    "certutil.exe",
+    "bitsadmin",
+    "bitsadmin.exe",
+    "mshta",
+    "mshta.exe",
+    "wscript",
+    "wscript.exe",
+    "cscript",
+    "cscript.exe",
 }
 
 
@@ -312,9 +335,7 @@ class C2BeaconRule(DetectionRule):
                     "median_interval_seconds": round(median_interval, 4),
                     "standard_deviation_seconds": round(std_dev, 4),
                     "regularity_score": round(score, 4),
-                    "regularity_threshold": round(
-                        1.0 - self.regularity_tolerance, 4
-                    ),
+                    "regularity_threshold": round(1.0 - self.regularity_tolerance, 4),
                     "min_interval_seconds": round(min_interval, 4),
                     "max_interval_seconds": round(max_interval, 4),
                     "first_timestamp": first_ts,

@@ -27,9 +27,7 @@ from tacticfoundry.sentinelforge_engine.normalizer import NormalizedEvent
 SUSPICIOUS_SCHTASKS_PATTERNS: dict[str, re.Pattern[str]] = {
     "hidden_task": re.compile(r"/HIDESTART|/RL\s*HIGHEST", re.IGNORECASE),
     "system_context": re.compile(r"/RU\s+(?:SYSTEM|Administrator)", re.IGNORECASE),
-    "unusual_trigger": re.compile(
-        r"/SC\s+(?:ONSTART|ONLOGON|ONEVENT)", re.IGNORECASE
-    ),
+    "unusual_trigger": re.compile(r"/SC\s+(?:ONSTART|ONLOGON|ONEVENT)", re.IGNORECASE),
     "suspicious_action": re.compile(
         r"(?:powershell|cmd|mshta|rundll32|regsvr32|wscript|cscript)",
         re.IGNORECASE,
@@ -147,9 +145,7 @@ class ScheduledTaskRule(DetectionRule):
                 parent_event = parent_index[process.ppid]
                 parent_process = parent_event.process
                 if parent_process:
-                    parent_name = _basename(
-                        parent_process.name or parent_process.path
-                    )
+                    parent_name = _basename(parent_process.name or parent_process.path)
                     parent_command_line = parent_process.command_line
                     parent_found = True
 
@@ -194,7 +190,11 @@ class ScheduledTaskRule(DetectionRule):
                     raw=event.raw,
                 )
             ]
-            if parent_found and process.ppid is not None and process.ppid in parent_index:
+            if (
+                parent_found
+                and process.ppid is not None
+                and process.ppid in parent_index
+            ):
                 parent_event = parent_index[process.ppid]
                 evidence.append(
                     Evidence(

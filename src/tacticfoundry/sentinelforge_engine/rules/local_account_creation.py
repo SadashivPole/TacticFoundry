@@ -64,9 +64,7 @@ class LocalAccountCreationRule(DetectionRule):
 
     rule_id: str = "sentinelforge.detection.local_account_creation"
     name: str = "Local Account Creation"
-    description: str = (
-        "Local user account creation via net user /add or net1 user /add"
-    )
+    description: str = "Local user account creation via net user /add or net1 user /add"
     severity: Severity = Severity.HIGH
     metadata: dict[str, Any] = field(
         default_factory=lambda: {
@@ -161,8 +159,7 @@ CATALOG_ENTRY = RuleCatalogEntry(
     name="Local Account Creation",
     version="1.0.0",
     objective=(
-        "Detect local user account creation via net user /add "
-        "or net1 user /add"
+        "Detect local user account creation via net user /add or net1 user /add"
     ),
     category="persistence",
     severity=Severity.HIGH,

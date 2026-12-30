@@ -9,13 +9,11 @@ import json
 import tempfile
 from pathlib import Path
 
-import pytest
-
 from tacticfoundry.sentinelforge_engine.attack import (
-    ATTACKCatalogue,
-    TechniqueEntry,
     VALID_CONFIDENCE_LEVELS,
     VALID_STATUSES,
+    ATTACKCatalogue,
+    TechniqueEntry,
 )
 
 
@@ -40,7 +38,9 @@ def _make_entry(
         required_telemetry=["event_type", "outcome"],
         available_telemetry=["event_type", "outcome", "username"],
         evidence_fields=["event_id", "timestamp", "source_address"],
-        associated_detection_rule_ids=rule_ids if rule_ids is not None else ["sentinelforge.detection.failed_login_burst"],
+        associated_detection_rule_ids=rule_ids
+        if rule_ids is not None
+        else ["sentinelforge.detection.failed_login_burst"],
         detection_status=detection_status,
         mapping_confidence=mapping_confidence,
         mapping_rationale="Brute force authentication attempts",
@@ -108,7 +108,10 @@ class TestTechniqueEntry:
 
 class TestATTACKCatalogue:
     def test_from_json(self):
-        entries = [_make_entry(technique_id="T1110"), _make_entry(technique_id="T1059.001")]
+        entries = [
+            _make_entry(technique_id="T1110"),
+            _make_entry(technique_id="T1059.001"),
+        ]
         path = _write_catalogue([e.to_dict() for e in entries])
         try:
             catalogue = ATTACKCatalogue.from_json(path)
@@ -135,8 +138,12 @@ class TestATTACKCatalogue:
 
     def test_by_status(self):
         entries = [
-            _make_entry(technique_id="T1110", detection_status="IMPLEMENTED_AND_TESTED"),
-            _make_entry(technique_id="T1059.001", detection_status="PLANNED_REQUIRES_TELEMETRY"),
+            _make_entry(
+                technique_id="T1110", detection_status="IMPLEMENTED_AND_TESTED"
+            ),
+            _make_entry(
+                technique_id="T1059.001", detection_status="PLANNED_REQUIRES_TELEMETRY"
+            ),
         ]
         path = _write_catalogue([e.to_dict() for e in entries])
         try:
@@ -197,9 +204,15 @@ class TestATTACKCatalogue:
 
     def test_count_by_status(self):
         entries = [
-            _make_entry(technique_id="T1110", detection_status="IMPLEMENTED_AND_TESTED"),
-            _make_entry(technique_id="T1059.001", detection_status="PLANNED_REQUIRES_TELEMETRY"),
-            _make_entry(technique_id="T1071", detection_status="PLANNED_REQUIRES_TELEMETRY"),
+            _make_entry(
+                technique_id="T1110", detection_status="IMPLEMENTED_AND_TESTED"
+            ),
+            _make_entry(
+                technique_id="T1059.001", detection_status="PLANNED_REQUIRES_TELEMETRY"
+            ),
+            _make_entry(
+                technique_id="T1071", detection_status="PLANNED_REQUIRES_TELEMETRY"
+            ),
         ]
         path = _write_catalogue([e.to_dict() for e in entries])
         try:

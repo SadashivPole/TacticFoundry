@@ -58,7 +58,8 @@ SUSPICIOUS_CMD_PATTERNS: dict[str, re.Pattern[str]] = {
         re.IGNORECASE,
     ),
     "reverse_shell": re.compile(
-        r"(?:/c\s+)?(?:cmd|powershell|pwsh)(?:\.exe)?\s.*(?:nc|ncat|netcat|socat|bash -i|/dev/tcp)", re.IGNORECASE
+        r"(?:/c\s+)?(?:cmd|powershell|pwsh)(?:\.exe)?\s.*(?:nc|ncat|netcat|socat|bash -i|/dev/tcp)",
+        re.IGNORECASE,
     ),
 }
 
@@ -212,7 +213,11 @@ class WindowsCommandShellRule(DetectionRule):
                     raw=event.raw,
                 )
             ]
-            if parent_found and process.ppid is not None and process.ppid in parent_index:
+            if (
+                parent_found
+                and process.ppid is not None
+                and process.ppid in parent_index
+            ):
                 parent_event = parent_index[process.ppid]
                 evidence.append(
                     Evidence(

@@ -49,9 +49,7 @@ class LolbinProxyExecutionRule(DetectionRule):
 
     rule_id: str = "sentinelforge.detection.lolbin_proxy_execution"
     name: str = "Lolbin Proxy Execution"
-    description: str = (
-        "Suspicious mshta/rundll32/regsvr32 execution (T1218)"
-    )
+    description: str = "Suspicious mshta/rundll32/regsvr32 execution (T1218)"
     severity: Severity = Severity.HIGH
     metadata: dict[str, Any] = field(
         default_factory=lambda: {
@@ -140,9 +138,7 @@ CATALOG_ENTRY = RuleCatalogEntry(
     rule_id="sentinelforge.detection.lolbin_proxy_execution",
     name="Lolbin Proxy Execution",
     version="1.0.0",
-    objective=(
-        "Detect suspicious mshta/rundll32/regsvr32 execution (T1218)"
-    ),
+    objective=("Detect suspicious mshta/rundll32/regsvr32 execution (T1218)"),
     category="defense_evasion",
     severity=Severity.HIGH,
     attack_tactic="Defense Evasion",

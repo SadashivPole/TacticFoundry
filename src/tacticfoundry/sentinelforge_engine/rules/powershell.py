@@ -36,9 +36,7 @@ INDICATOR_PATTERNS: dict[str, tuple[re.Pattern[str], int]] = {
         6,
     ),
     "hidden_execution": (
-        re.compile(
-            r"(?:^|\s)-hidden\b|(?:^|\s)-windowstyle\s+hidden\b", re.IGNORECASE
-        ),
+        re.compile(r"(?:^|\s)-hidden\b|(?:^|\s)-windowstyle\s+hidden\b", re.IGNORECASE),
         2,
     ),
     "execution_policy_bypass": (

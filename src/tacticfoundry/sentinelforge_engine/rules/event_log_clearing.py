@@ -47,9 +47,7 @@ class EventLogClearingRule(DetectionRule):
 
     rule_id: str = "sentinelforge.detection.event_log_clearing"
     name: str = "Event Log Clearing"
-    description: str = (
-        "Windows event log clearing via wevtutil cl (T1685.005)"
-    )
+    description: str = "Windows event log clearing via wevtutil cl (T1685.005)"
     severity: Severity = Severity.HIGH
     metadata: dict[str, Any] = field(
         default_factory=lambda: {
@@ -141,9 +139,7 @@ CATALOG_ENTRY = RuleCatalogEntry(
     rule_id="sentinelforge.detection.event_log_clearing",
     name="Event Log Clearing",
     version="1.0.0",
-    objective=(
-        "Detect Windows event log clearing via wevtutil cl (T1685.005)"
-    ),
+    objective=("Detect Windows event log clearing via wevtutil cl (T1685.005)"),
     category="defense_evasion",
     severity=Severity.HIGH,
     attack_tactic="Defense Impairment",

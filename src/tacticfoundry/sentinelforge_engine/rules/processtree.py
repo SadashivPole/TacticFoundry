@@ -36,14 +36,31 @@ DEFAULT_SUSPICIOUS_RELATIONSHIPS: list[tuple[str, str]] = [
 ]
 
 FILE_ACTIVITY_TYPES = {
-    "file.create", "file.created", "file.open", "file.opened",
-    "file.write", "file.written", "file.modify", "file.modified",
-    "file_access", "fileaccess", "file.download", "file.downloaded",
+    "file.create",
+    "file.created",
+    "file.open",
+    "file.opened",
+    "file.write",
+    "file.written",
+    "file.modify",
+    "file.modified",
+    "file_access",
+    "fileaccess",
+    "file.download",
+    "file.downloaded",
 }
 
 _FILE_PATH_KEYS = (
-    "FileName", "file_name", "file_path", "FilePath",
-    "TargetFilename", "Image", "path", "filename", "File", "file",
+    "FileName",
+    "file_name",
+    "file_path",
+    "FilePath",
+    "TargetFilename",
+    "Image",
+    "path",
+    "filename",
+    "File",
+    "file",
 )
 
 
@@ -100,9 +117,17 @@ def _extract_file_operands(command_line: str | None) -> list[str]:
                 operands.append(token)
             i += 1
             continue
-        if token.lower() in {"-executionpolicy", "-ep", "-file", "-f",
-                             "-command", "-c", "-encodedcommand", "-enc",
-                             "-windowstyle"}:
+        if token.lower() in {
+            "-executionpolicy",
+            "-ep",
+            "-file",
+            "-f",
+            "-command",
+            "-c",
+            "-encodedcommand",
+            "-enc",
+            "-windowstyle",
+        }:
             skip_next = True
             i += 1
             continue
@@ -268,7 +293,8 @@ class SuspiciousProcessTreeRule(DetectionRule):
                 parent_process = parent_event.process
                 parent_name = (
                     _normalize_process_name(parent_process.name or parent_process.path)
-                    if parent_process else None
+                    if parent_process
+                    else None
                 )
                 parent_command_line = (
                     parent_process.command_line if parent_process else None
@@ -393,8 +419,13 @@ CATALOG_ENTRY = RuleCatalogEntry(
     attack_technique_id=None,
     required_data_source="process execution logs (Sysmon)",
     required_fields=[
-        "event_type", "process_name", "parent_process", "host",
-        "timestamp", "ppid", "pid",
+        "event_type",
+        "process_name",
+        "parent_process",
+        "host",
+        "timestamp",
+        "ppid",
+        "pid",
     ],
     threshold="configured suspicious relationships",
     time_window_seconds="settings.login_rate_limit_window_seconds",

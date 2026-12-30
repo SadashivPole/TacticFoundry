@@ -32,8 +32,7 @@ class PasswordSprayRule(DetectionRule):
     rule_id: str = "sentinelforge.detection.password_spray"
     name: str = "Password Spray"
     description: str = (
-        "Authentication attempts across many usernames from one source "
-        "(T1110.003)"
+        "Authentication attempts across many usernames from one source (T1110.003)"
     )
     severity: Severity = Severity.HIGH
     min_distinct_usernames: int = DEFAULT_MIN_USERNAMES
@@ -113,7 +112,9 @@ class PasswordSprayRule(DetectionRule):
                         event_type=event.event_type,
                         user=event.user,
                         host=event.host,
-                        source_address=auth.source_address if (auth := event.authentication) else None,
+                        source_address=auth.source_address
+                        if (auth := event.authentication)
+                        else None,
                         raw=event.raw,
                     )
                 )

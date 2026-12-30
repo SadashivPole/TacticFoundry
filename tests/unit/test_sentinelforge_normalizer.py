@@ -17,7 +17,6 @@ from tacticfoundry.sentinelforge_engine.normalizer import (
     normalize_stream,
 )
 
-
 # ---------------------------------------------------------------------------
 # Dataclass tests
 # ---------------------------------------------------------------------------
@@ -192,7 +191,10 @@ class TestNormalize:
                 },
                 "EventData": {
                     "Data": [
-                        {"Name": "Image", "#text": "C:\\Windows\\System32\\powershell.exe"},
+                        {
+                            "Name": "Image",
+                            "#text": "C:\\Windows\\System32\\powershell.exe",
+                        },
                         {"Name": "DestinationIp", "#text": "203.0.113.45"},
                         {"Name": "DestinationPort", "#text": "4433"},
                         {"Name": "Protocol", "#text": "tcp"},
@@ -228,7 +230,10 @@ class TestNormalize:
         ]
         results = list(
             normalize_stream(
-                iter(raw_events), source="json", source_file="test.json", start_position=1
+                iter(raw_events),
+                source="json",
+                source_file="test.json",
+                start_position=1,
             )
         )
         assert len(results) == 3

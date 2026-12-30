@@ -20,11 +20,11 @@ from tacticfoundry.sentinelforge_engine.rules.event_log_clearing import (
 from tacticfoundry.sentinelforge_engine.rules.failed_logins import (
     FailedLoginBurstRule,
 )
-from tacticfoundry.sentinelforge_engine.rules.lolbin_proxy_execution import (
-    LolbinProxyExecutionRule,
-)
 from tacticfoundry.sentinelforge_engine.rules.local_account_creation import (
     LocalAccountCreationRule,
+)
+from tacticfoundry.sentinelforge_engine.rules.lolbin_proxy_execution import (
+    LolbinProxyExecutionRule,
 )
 from tacticfoundry.sentinelforge_engine.rules.password_spray import (
     PasswordSprayRule,
@@ -48,11 +48,11 @@ __all__ = [
     "DisableDefenderRule",
     "EventLogClearingRule",
     "FailedLoginBurstRule",
-    "LolbinProxyExecutionRule",
     "LocalAccountCreationRule",
+    "LolbinProxyExecutionRule",
     "PasswordSprayRule",
+    "ScheduledTaskRule",
     "SuspiciousPowerShellRule",
     "SuspiciousProcessTreeRule",
-    "ScheduledTaskRule",
     "WindowsCommandShellRule",
 ]

@@ -45,7 +45,7 @@ class TechniqueEntry:
     revoked_replacement: str | None = None
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "TechniqueEntry":
+    def from_dict(cls, data: dict[str, Any]) -> TechniqueEntry:
         return cls(
             technique_id=data["technique_id"],
             technique_name=data["technique_name"],
@@ -139,7 +139,7 @@ class ATTACKCatalogue:
                 self._by_rule.setdefault(rule_id, []).append(entry)
 
     @classmethod
-    def from_json(cls, path: str | Path) -> "ATTACKCatalogue":
+    def from_json(cls, path: str | Path) -> ATTACKCatalogue:
         """Load a catalogue from a JSON manifest file."""
         with open(path, "r", encoding="utf-8") as fh:
             data = json.load(fh)

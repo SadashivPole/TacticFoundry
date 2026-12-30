@@ -72,8 +72,7 @@ class AutomatedDiscoveryBurstRule(DetectionRule):
     rule_id: str = "sentinelforge.detection.automated_discovery_burst"
     name: str = "Automated Discovery Burst"
     description: str = (
-        "Rapid sequence of distinct discovery commands from one host/user "
-        "(T1087)"
+        "Rapid sequence of distinct discovery commands from one host/user (T1087)"
     )
     severity: Severity = Severity.HIGH
     min_distinct_commands: int = DEFAULT_MIN_COMMANDS
@@ -191,9 +190,7 @@ CATALOG_ENTRY = RuleCatalogEntry(
     rule_id="sentinelforge.detection.automated_discovery_burst",
     name="Automated Discovery Burst",
     version="1.0.0",
-    objective=(
-        "Detect rapid automated discovery command bursts (T1087)"
-    ),
+    objective=("Detect rapid automated discovery command bursts (T1087)"),
     category="discovery",
     severity=Severity.HIGH,
     attack_tactic="Discovery",

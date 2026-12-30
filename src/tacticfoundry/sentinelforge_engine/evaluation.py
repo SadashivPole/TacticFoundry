@@ -142,13 +142,9 @@ def _safe_divide(numerator: float, denominator: float) -> float:
 
 def _parse_expected_categories(expected_cats_raw: Any) -> list[str]:
     if isinstance(expected_cats_raw, str):
-        return [
-            c.strip().lower() for c in expected_cats_raw.split(",") if c.strip()
-        ]
+        return [c.strip().lower() for c in expected_cats_raw.split(",") if c.strip()]
     if isinstance(expected_cats_raw, (list, tuple)):
-        return [
-            str(c).strip().lower() for c in expected_cats_raw if str(c).strip()
-        ]
+        return [str(c).strip().lower() for c in expected_cats_raw if str(c).strip()]
     return []
 
 
@@ -162,19 +158,26 @@ def alert_categories_match(alert_categories: set[str], expected_cats_raw: Any) -
 # Mapping from rule IDs / MITRE techniques to short category names
 CATEGORY_ALIASES: dict[str, set[str]] = {
     "sentinelforge.detection.suspicious_powershell": {
-        "powershell", "t1059.001",
+        "powershell",
+        "t1059.001",
     },
     "sentinelforge.detection.failed_login_burst": {
-        "failed_login_burst", "t1110", "t1110.001",
+        "failed_login_burst",
+        "t1110",
+        "t1110.001",
     },
     "sentinelforge.detection.password_spray": {
-        "password_spray", "t1110.003",
+        "password_spray",
+        "t1110.003",
     },
     "sentinelforge.detection.suspicious_processtree": {
-        "suspicious_processtree", "t1204.002", "t1204",
+        "suspicious_processtree",
+        "t1204.002",
+        "t1204",
     },
     "sentinelforge.detection.c2_beacon": {
-        "c2_beacon", "t1071",
+        "c2_beacon",
+        "t1071",
     },
 }
 
@@ -310,9 +313,7 @@ def evaluate_detections(
         for cat in expected_cats:
             matching_rules = RULES_BY_CATEGORY.get(cat, set())
             for rule_id in matching_rules:
-                rule_event_expected[rule_id] = (
-                    rule_event_expected.get(rule_id, 0) + 1
-                )
+                rule_event_expected[rule_id] = rule_event_expected.get(rule_id, 0) + 1
 
     for rule_id, alerts in alerts_by_rule.items():
         detected_for_rule: set[str] = set()

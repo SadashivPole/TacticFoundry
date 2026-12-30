@@ -17,10 +17,7 @@ alerts, incidents, or execute response actions (Modules H, I, J).
 
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
 
 from tacticfoundry.api.deps import DBSession
 from tacticfoundry.api.v1.sentinel_schemas import (
@@ -32,9 +29,8 @@ from tacticfoundry.api.v1.sentinel_schemas import (
     RuleCatalogOut,
     RulesListResponse,
 )
-from tacticfoundry.auth.dependencies import get_current_user, require_permission
+from tacticfoundry.auth.dependencies import CurrentUser, require_permission
 from tacticfoundry.db.models import User
-from tacticfoundry.db.models import DetectionRule as DetectionRuleModel
 from tacticfoundry.sentinelforge_engine import (
     SentinelForgeRuleRegistry,
     evaluate_detections,
@@ -102,7 +98,7 @@ def _rule_catalog_out(rule) -> RuleCatalogOut:
 def evaluate_detection_rules(
     request: EvaluateRequest,
     db: DBSession,
-    current_user: User = Depends(get_current_user),
+    current_user: CurrentUser,
 ):
     """Evaluate all registered detection rules against the provided events.
 
@@ -138,7 +134,7 @@ def evaluate_detection_rules(
 )
 def list_detection_rules(
     db: DBSession,
-    current_user: User = Depends(get_current_user),
+    current_user: CurrentUser,
 ):
     """List all registered SentinelForge detection rules with catalog metadata."""
     rules = _registry.all()
@@ -156,7 +152,7 @@ def list_detection_rules(
 def get_detection_rule(
     rule_id: str,
     db: DBSession,
-    current_user: User = Depends(get_current_user),
+    current_user: CurrentUser,
 ):
     """Get a single SentinelForge detection rule by rule_id."""
     rule = _registry.get(rule_id)
@@ -176,7 +172,7 @@ def get_detection_rule(
 def run_evaluation(
     body: dict,
     db: DBSession,
-    current_user: User = Depends(get_current_user),
+    current_user: CurrentUser,
 ):
     """Run detection quality evaluation against labeled ground truth.
 
@@ -235,7 +231,7 @@ def run_evaluation(
 )
 def sync_rules_to_database(
     db: DBSession,
-    current_user: User = Depends(require_permission("detection:create")),
+    current_user: User = Depends(require_permission("detection:create")),  # noqa: B008
 ):
     """Sync SentinelForge detection rules to TacticFoundry's DetectionRule model.
 

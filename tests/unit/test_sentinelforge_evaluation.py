@@ -6,10 +6,6 @@ EvaluationResults, and evaluate_detections().
 
 from __future__ import annotations
 
-from dataclasses import asdict
-
-import pytest
-
 from tacticfoundry.sentinelforge_engine.base import (
     DetectionResult,
     Evidence,
@@ -18,9 +14,6 @@ from tacticfoundry.sentinelforge_engine.base import (
 from tacticfoundry.sentinelforge_engine.evaluation import (
     AlertLevelMetrics,
     EventLevelMetrics,
-    EvaluationResults,
-    RuleAlertMetrics,
-    RuleEventMetrics,
     evaluate_detections,
 )
 

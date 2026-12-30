@@ -29,6 +29,10 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg2://tacticfoundry:tacticfoundry@postgres:5432/tacticfoundry
       ENVIRONMENT: production
+      SECRET_KEY: S4ZfHcPK8Gs7fuxQmK6m_zSKPuSs3Ma96v3UL9tloYA
+      SESSION_TOKEN_PEPPER: D5cknr0ApSfZPNIRv2-XE6fY_3uIjfQowJNCbqWDFg4
+      CSRF_SECRET_KEY: k3kmRTe9laDZrLm4SHcMStHw9RUXwwdUACTSJJYlBMM
+      RATE_LIMIT_KEY: Ff1Pvw4qL0Rh-G2TwQUpfCRLAHBQ4-hkPsmzGuwMFiY
       SESSION_COOKIE_SECURE: "true"
       SESSION_COOKIE_SAMESITE: lax
     ports:

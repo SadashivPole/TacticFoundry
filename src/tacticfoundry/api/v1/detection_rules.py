@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import select, func
 from sqlalchemy.orm import Session
 
 from tacticfoundry.api.deps import DBSession
@@ -119,7 +119,7 @@ def list_detection_rules(
         query = query.where(DetectionRule.mitre_tactic == mitre_tactic)
 
     # Get total count
-    total = db.execute(select(DetectionRule.id).select_from(query.subquery())).scalar() or 0
+    total = db.execute(select(func.count()).select_from(query.subquery())).scalar_one()
 
     # Apply pagination
     query = query.offset(offset).limit(limit)

@@ -5,49 +5,7 @@ Runs against a real PostgreSQL database via the test fixtures.
 
 from __future__ import annotations
 
-from uuid import uuid4
-
-from tacticfoundry.auth.service import create_csrf_token, create_session
-from tacticfoundry.db.models import DetectionRule, Role, User, UserRole
-from sqlalchemy import select
-
-
-def _make_user_and_session(db_session) -> tuple[str, str, str]:
-    """Create a test user and session, returning (composite_token, csrf_raw, session_id)."""
-    email = f"test-{uuid4().hex[:8]}@example.com"
-    user = User(
-        id=uuid4(),
-        email=email,
-        username=f"testuser-{uuid4().hex[:8]}",
-        password_hash="dummy",
-        is_active=True,
-    )
-    db_session.add(user)
-    db_session.flush()
-
-    role = db_session.execute(select(Role).limit(1)).scalar_one_or_none()
-    if not role:
-        role = Role(
-            id=uuid4(),
-            name="tester",
-            description="Test role",
-        )
-        db_session.add(role)
-        db_session.flush()
-
-    user_role = UserRole(
-        id=uuid4(),
-        user_id=user.id,
-        role_id=role.id,
-    )
-    db_session.add(user_role)
-    db_session.flush()
-
-    db_session_obj, composite_token = create_session(
-        db_session, user, ip_address="127.0.0.1", user_agent="test-agent"
-    )
-    csrf_raw = create_csrf_token(db_session, db_session_obj)
-    return composite_token, csrf_raw, str(user.id)
+from tests.integration.helpers import make_user_and_session as _make_user_and_session
 
 
 class TestDetectionRuleEvaluateAPI:

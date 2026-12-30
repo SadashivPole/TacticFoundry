@@ -83,3 +83,14 @@ def clean_tables(db_session: Session):
             continue
         db_session.execute(delete(table))
     db_session.commit()
+
+
+@pytest.fixture
+def auth_headers() -> dict[str, str]:
+    """Provide authentication header configuration for integration tests.
+
+    Returns a dict with the session cookie name configured in settings.
+    Tests create their own users/sessions via _make_user_and_session and use
+    this fixture to construct the Cookie header.
+    """
+    return {"session_cookie_name": settings.session_cookie_name}

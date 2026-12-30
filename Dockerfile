@@ -23,12 +23,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Install Python dependencies
 COPY pyproject.toml ./
-RUN pip install --upgrade pip && \
-    pip install --user --no-deps -e . && \
-    pip install --user --no-deps \
-    psycopg2-binary \
-    passlib[bcrypt] \
-    pydantic-settings
+COPY src ./src
+RUN pip install . && \
+    pip install passlib[bcrypt]
 
 # ------------------------------------------------------------
 # Runtime stage
@@ -52,7 +49,7 @@ RUN groupadd -r tacticfoundry && \
     useradd -r -g tacticfoundry -d /app -s /sbin/nologin tacticfoundry
 
 # Copy installed packages from builder
-COPY --from=builder /root/.local /root/.local
+COPY --from=builder /usr/local /usr/local
 
 # Copy application code
 COPY --chown=tacticfoundry:tacticfoundry src/ ./src/

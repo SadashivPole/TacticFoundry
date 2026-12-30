@@ -24,7 +24,7 @@ from tacticfoundry.sentinelforge_engine.normalizer import NormalizedEvent
 
 # Set-MpPreference disable indicators.
 SET_MPPREFERENCE_DISABLE_PATTERN = re.compile(
-    r"set-mpreference\s.*-(?:disable)(?:realtime|behavior|monitoring|signature)\b",
+    r"set-mp\w+.*-disable(?:realtime|behavior|monitoring|signature|cloud)\w*",
     re.IGNORECASE,
 )
 
@@ -35,7 +35,7 @@ SC_STOP_DEFENDER_PATTERN = re.compile(
 
 # Combined pattern for any Defender disablement.
 DEFENDER_DISABLE_ANY = re.compile(
-    r"(?:set-mpreference.*-disable|sc\s+stop\s+(?:windefend|wdservice))",
+    r"(?:set-mp\w+.*-disable|sc\s+stop\s+(?:windefend|wdservice))",
     re.IGNORECASE,
 )
 

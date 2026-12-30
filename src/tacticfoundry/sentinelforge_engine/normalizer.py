@@ -256,6 +256,13 @@ def normalize(
             hash_sha256=_first(fields, "Hash", "SHA256", "Hashes"),
         )
         network = None
+        if sysmon_event_id == 3:
+            network = NetworkInfo(
+                direction="outbound",
+                remote_address=_first(fields, "DestinationIp", "DestinationAddress"),
+                remote_port=_int(_first(fields, "DestinationPort")),
+                protocol=_first(fields, "Protocol"),
+            )
         authentication = None
     else:
         timestamp = _to_iso(

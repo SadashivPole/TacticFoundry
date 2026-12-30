@@ -196,7 +196,20 @@ class SuspiciousProcessTreeRule(DetectionRule):
     file_activity_window_seconds: int = field(
         default_factory=lambda: settings.login_rate_limit_window_seconds
     )
-    metadata: dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(
+        default_factory=lambda: {
+            "mitre_attack_technique": "T1204",
+            "mitre_attack_tactic": "Execution",
+            "mitre_attack_tactic_id": "TA0002",
+            "mitre_attack_mapping_confidence": "medium",
+            "mitre_attack_mapping_rationale": "Suspicious parent-child process relationships (e.g., Office application launching PowerShell) are consistent with T1204, User Execution, under Execution (TA0002).",
+            "mitre_attack_investigation_recommendations": [
+                "Examine parent and child command lines",
+                "Check file-activity events preceding process execution",
+            ],
+            "mitre_attack_catalogue_version": "v20.1",
+        }
+    )
 
     def __post_init__(self) -> None:
         if self.metadata is None:

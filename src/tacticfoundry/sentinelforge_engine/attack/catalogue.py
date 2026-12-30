@@ -124,10 +124,13 @@ class ATTACKCatalogue:
 
     def __init__(self, entries: list[TechniqueEntry]) -> None:
         self._by_id: dict[str, TechniqueEntry] = {}
+        self._duplicate_ids: set[str] = set()
         self._by_tactic: dict[str, list[TechniqueEntry]] = {}
         self._by_status: dict[str, list[TechniqueEntry]] = {}
         self._by_rule: dict[str, list[TechniqueEntry]] = {}
         for entry in entries:
+            if entry.technique_id in self._by_id:
+                self._duplicate_ids.add(entry.technique_id)
             self._by_id[entry.technique_id] = entry
             for tactic_id in entry.tactic_ids:
                 self._by_tactic.setdefault(tactic_id, []).append(entry)
@@ -173,6 +176,10 @@ class ATTACKCatalogue:
     def validate(self) -> list[str]:
         errors: list[str] = []
         ids: set[str] = set()
+
+        # Check for duplicates detected during construction.
+        for dup_id in self._duplicate_ids:
+            errors.append(f"Duplicate technique_id: {dup_id}")
 
         for entry in self.all():
             if entry.technique_id in ids:

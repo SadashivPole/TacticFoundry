@@ -176,7 +176,21 @@ class C2BeaconRule(DetectionRule):
     allowlisted_destinations: set[str] = field(default_factory=set)
     allowlisted_ports: set[int] = field(default_factory=set)
     allowlisted_processes: set[str] = field(default_factory=set)
-    metadata: dict[str, Any] = field(default_factory=dict)
+    metadata: dict[str, Any] = field(
+        default_factory=lambda: {
+            "mitre_attack_technique": "T1071",
+            "mitre_attack_tactic": "Command and Control",
+            "mitre_attack_tactic_id": "TA0011",
+            "mitre_attack_mapping_confidence": "medium",
+            "mitre_attack_mapping_rationale": "Periodic outbound connections with non-standard ports and suspicious process context are consistent with C2 beaconing, but legitimate periodic traffic can produce identical patterns.",
+            "mitre_attack_investigation_recommendations": [
+                "Review connection interval regularity and destination reputation",
+                "Check allowlisted destinations/ports/processes",
+                "Correlate with process that initiated connections",
+            ],
+            "mitre_attack_catalogue_version": "v20.1",
+        }
+    )
 
     def __post_init__(self) -> None:
         if self.metadata is None:

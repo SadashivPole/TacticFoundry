@@ -69,7 +69,13 @@ def _basename(path_or_name: str | None) -> str | None:
     text = path_or_name.strip()
     text = text.replace("/", "\\")
     parts = text.split("\\")
-    return parts[-1].lower() if parts else None
+    name = parts[-1].lower() if parts else ""
+    # Strip common executable extensions for comparison.
+    for ext in (".exe", ".com", ".bat", ".cmd"):
+        if name.endswith(ext):
+            name = name[: -len(ext)]
+            break
+    return name or None
 
 
 def _is_cmd(process_name: str | None) -> bool:

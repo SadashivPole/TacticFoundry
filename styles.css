@@ -605,8 +605,127 @@ h2 {
   html { scroll-behavior: auto; }
 }
 
+/* ---------- Inline code ---------- */
+.inline-code,
+.mono-accent {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  color: var(--accent);
+  background: rgba(77, 227, 193, 0.08);
+  border: 1px solid rgba(77, 227, 193, 0.18);
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+
+.hero-facts { gap: 26px; flex-wrap: wrap; }
+
+/* ---------- Pipeline ---------- */
+.pipeline {
+  list-style: none;
+  margin: 0 0 42px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 14px;
+  counter-reset: step;
+}
+
+.pi {
+  position: relative;
+  padding: 22px 20px;
+  background: linear-gradient(180deg, rgba(18, 28, 41, 0.85), rgba(14, 22, 33, 0.85));
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.pi:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: -12px;
+  width: 10px;
+  height: 1px;
+  background: var(--accent);
+  opacity: 0.55;
+}
+
+.pi-step {
+  display: inline-block;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--accent);
+  letter-spacing: 0.08em;
+  margin-bottom: 12px;
+}
+
+.pi h3 { margin: 0 0 6px; font-size: 1rem; }
+.pi p { margin: 0; color: var(--text-dim); font-size: 0.84rem; }
+
+/* ---------- Capabilities ---------- */
+.cap-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+.cap {
+  padding: 22px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  transition: border-color 0.2s, background 0.2s, transform 0.2s;
+}
+
+.cap:hover { border-color: rgba(77, 227, 193, 0.32); background: var(--panel-2); transform: translateY(-2px); }
+.cap h3 { margin: 0 0 7px; font-size: 0.98rem; }
+.cap p { margin: 0 0 14px; color: var(--text-dim); font-size: 0.87rem; }
+
+.cap code {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--accent);
+  background: rgba(77, 227, 193, 0.06);
+  border: 1px solid rgba(77, 227, 193, 0.16);
+  border-radius: 6px;
+  padding: 4px 8px;
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
+/* ---------- Module top row ---------- */
+.module-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.module-top .module-letter { margin-bottom: 0; }
+
+.module.done { border-color: rgba(77, 227, 193, 0.14); }
+.module.done::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgba(77, 227, 193, 0.045), transparent 45%);
+  pointer-events: none;
+}
+
+.module.done h3 { position: relative; }
+.module.done p { position: relative; }
+
 /* ---------- Responsive ---------- */
+@media (max-width: 1100px) {
+  .pipeline { grid-template-columns: repeat(3, 1fr); }
+  .pi:not(:last-child)::after { display: none; }
+}
+
 @media (max-width: 980px) {
+  .cap-grid { grid-template-columns: repeat(2, 1fr); }
+  .pipeline { grid-template-columns: repeat(2, 1fr); }
   .hero-grid, .security-grid, .quickstart-grid { grid-template-columns: 1fr; }
   .hero { padding-top: 56px; }
   .modules-grid, .status-grid { grid-template-columns: repeat(2, 1fr); }
@@ -616,7 +735,8 @@ h2 {
 
 @media (max-width: 620px) {
   .wrap { width: calc(100% - 32px); }
-  .modules-grid, .status-grid, .strip-grid { grid-template-columns: 1fr; }
+  .modules-grid, .status-grid, .strip-grid, .pipeline, .cap-grid { grid-template-columns: 1fr; }
+  .hero-facts strong { font-size: 1.15rem; }
   .strip-item { border-left: none; padding-left: 0; border-top: 1px solid var(--border); }
   .strip-item:first-child { border-top: none; }
   .hero-facts { gap: 22px; flex-wrap: wrap; }

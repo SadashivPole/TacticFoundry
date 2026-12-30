@@ -14,6 +14,7 @@ https://github.com/SadashivPole/sentinelforge-ai).
 from __future__ import annotations
 
 import statistics
+from datetime import UTC, datetime
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -224,7 +225,7 @@ class C2BeaconRule(DetectionRule):
         results: list[DetectionResult] = []
         seen_ids: set[str] = set()
 
-        connections: list[tuple[NormalizedEvent, object, NetworkInfo]] = []
+        connections: list[tuple[NormalizedEvent, datetime, NetworkInfo]] = []
         for event in events:
             event_id = event.event_id
             if event_id in seen_ids:
@@ -245,7 +246,7 @@ class C2BeaconRule(DetectionRule):
 
         groups: dict[
             tuple[str | None, str | None, int | None],
-            list[tuple[NormalizedEvent, object, NetworkInfo]],
+            list[tuple[NormalizedEvent, datetime, NetworkInfo]],
         ] = {}
         for event, ts, net in connections:
             key = (event.host, net.remote_address, net.remote_port)
@@ -368,7 +369,9 @@ class C2BeaconRule(DetectionRule):
         return results
 
     @staticmethod
-    def _group_process_name(group):
+    def _group_process_name(
+        group: list[tuple[NormalizedEvent, datetime, NetworkInfo]],
+    ) -> str | None:
         from collections import Counter
 
         names: list[str] = []

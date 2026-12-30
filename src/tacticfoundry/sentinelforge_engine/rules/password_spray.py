@@ -169,8 +169,8 @@ CATALOG_ENTRY = RuleCatalogEntry(
         "outcome",
         "timestamp",
     ],
-    threshold=f"at least {DEFAULT_MIN_USERNAMES} distinct usernames from one source",
-    time_window_seconds=300,
+    threshold="at least 5 distinct usernames from one source",
+    time_window_seconds="300",
     false_positive_conditions=[
         "Legitimate SSO or identity provider authentication",
         "Service accounts authenticating against many user contexts",

@@ -207,7 +207,7 @@ CATALOG_ENTRY = RuleCatalogEntry(
         "timestamp",
     ],
     threshold=f"at least {DEFAULT_MIN_COMMANDS} distinct discovery commands",
-    time_window_seconds=300,
+    time_window_seconds="300",
     false_positive_conditions=[
         "Legitimate administrative discovery activity",
         "Automated system inventory scripts",

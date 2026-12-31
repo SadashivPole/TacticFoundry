@@ -14,7 +14,7 @@ TacticFoundry helps cybersecurity teams author, validate, deploy, and manage sec
 | **Default Branch** | `main` |
 | **Python** | 3.11+ |
 | **Database** | PostgreSQL 15+ |
-| **CI** | GitHub Actions (Python 3.11–3.14 matrix), 381 tests passing |
+| **CI** | GitHub Actions (Python 3.11–3.14 matrix), 558 tests passing per version |
 | **Container** | Multi-stage Docker build, non-root runtime |
 
 ---
@@ -368,7 +368,7 @@ pytest tests/integration
 pytest --cov=src/tacticfoundry
 ```
 
-CI runs 278 unit tests across Python 3.11–3.14 with integration tests against real PostgreSQL.
+CI runs 558 unit tests per Python version across Python 3.11–3.14 with integration tests against real PostgreSQL.
 
 ---
 

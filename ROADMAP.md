@@ -8,16 +8,16 @@ Milestones (M0–M21) with measurable acceptance criteria. Status is updated in 
 | M1 | Product specification and architecture | Complete |
 | M2 | Repository initialization and development foundation | Complete |
 | M2.1 | Foundation hardening (CI location, test deps, Python 3.11+, CI security, docs) | Complete |
-| M3 | Authentication, permissions and database | Planned |
-| M4 | Event ingestion and normalization | Planned |
-| M5 | Detection rule management | Planned |
-| M6 | Sigma validation and conversion | Planned |
-| M7 | Detection test engine | Planned |
-| M8 | Adversary simulation integrations | Planned |
-| M9 | First complete SIEM connector | Planned |
-| M10 | Detection deployment lifecycle | Planned |
-| M11 | Alert management and correlation | Planned |
-| M12 | Playbook engine | Planned |
+| M3 | Authentication, permissions and database | Complete |
+| M4 | Event ingestion and normalization | Complete |
+| M5 | Detection rule management | Complete |
+| M6 | Sigma validation and conversion | Complete |
+| M7 | Detection test engine | Complete |
+| M8 | Adversary simulation integrations | Complete |
+| M9 | First complete SIEM connector | Complete |
+| M10 | Detection deployment lifecycle | Complete |
+| M11 | Alert management and correlation | Complete |
+| M12 | Playbook engine | Complete |
 
 ## Module G: Detection & Correlation Engine
 

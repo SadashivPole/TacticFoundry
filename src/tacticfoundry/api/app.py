@@ -104,7 +104,6 @@ def health_ready():
     db = SessionLocal()
     try:
         db.execute(text("SELECT 1"))
-        db.commit()
         return {"status": "ok", "service": "tacticfoundry", "database": "ready"}
     except Exception:  # noqa: BLE001 — catch any DB error and return 503
         db.rollback()

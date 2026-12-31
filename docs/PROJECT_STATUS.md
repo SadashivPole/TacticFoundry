@@ -3,7 +3,15 @@
 Updated after each milestone. Never fabricate progress.
 
 ## Current milestone
-M5 Stage 1 — Detection rule model + CRUD API — In progress
+M19 — Security hardening and reliability — In progress
+
+- Externalized all hardcoded credentials from docker-compose.yml (SECRET_KEY, SESSION_TOKEN_PEPPER, CSRF_SECRET_KEY, RATE_LIMIT_KEY, DATABASE_URL) → environment variable substitutions
+- Rotated PostgreSQL role password via ALTER ROLE; created verified database backup outside repository
+- Added restart: unless-stopped to PostgreSQL service for restart resilience
+- Added /health/live (process availability), /health/ready (database connectivity via SELECT 1), /health (compatibility)
+- Dockerfile HEALTHCHECK updated to use /health/ready; removed obsolete Compose version attribute
+- Added health endpoint unit and integration tests (liveness, readiness, secret leakage, compatibility, AuditEvent persistence)
+- All commits use Sadashiv Pole <sadashivpole1@gmail.com>
 
 ## Completed
 - M0: Environment and GitHub audit
@@ -81,9 +89,9 @@ All roadmap modules A–M complete — M15–M21 (Intelligence, AI, scale & rele
 - M4 CI: https://github.com/SadashivPole/TacticFoundry/actions/runs/51921847102 — SUCCESS (all 4 Python versions: 3.11, 3.12, 3.13, 3.14)
 
 ## Test results
-- Unit: 30 + 56 = 86 passed (tests/unit/)
-- Integration: 64 + 23 = 87 passed against real PostgreSQL on CI (tests/integration/)
-- Total: 173 tests passing
+- Unit: 381 passed (tests/unit/)
+- Integration: 177 passed against real PostgreSQL on CI (tests/integration/)
+- Total: 558 tests passing per Python version
 
 ## Security issues corrected (M3.2.2)
 1. CSRF authentication-source confusion — cookie vs Bearer decision was inconsistent → authoritative decision, ambiguous credentials rejected

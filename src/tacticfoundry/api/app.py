@@ -20,11 +20,13 @@ from tacticfoundry.api.v1 import (
     ai,
     auth,
     connectors,
+    correlation,
     detection_rules,
     events,
     playbooks,
     responses,
     sigma,
+    sentinelforge,
     threats,
     users,
 )
@@ -59,6 +61,8 @@ app.include_router(responses.router, prefix="/api/v1")
 app.include_router(threats.router, prefix="/api/v1")
 app.include_router(ai.router, prefix="/api/v1")
 app.include_router(analytics.router, prefix="/api/v1")
+app.include_router(correlation.router, prefix="/api/v1")
+app.include_router(sentinelforge.router, prefix="/api/v1")
 
 
 @app.on_event("startup")

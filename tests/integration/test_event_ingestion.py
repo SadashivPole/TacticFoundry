@@ -32,11 +32,11 @@ def _make_user_and_session(db_session, username_suffix: str | None = None):
 
     org = (
         db_session.query(Organization)
-        .filter(Organization.name == "default")
+        .filter(Organization.name == settings.organization_name)
         .first()
     )
     if org is None:
-        org = Organization(name="default", display_name="Default Org")
+        org = Organization(name=settings.organization_name, display_name="Default Org")
         db_session.add(org)
         db_session.commit()
 
@@ -565,7 +565,7 @@ class TestEventNormalization:
 
         org = (
             db_session.query(Organization)
-            .filter(Organization.name == "default")
+            .filter(Organization.name == settings.organization_name)
             .first()
         )
 

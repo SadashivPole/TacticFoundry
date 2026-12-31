@@ -84,7 +84,12 @@ def splunk_hec_to_events(hec_payload: dict[str, Any]) -> list[dict[str, Any]]:
         if k in hec_payload
     }
 
-    events = hec_payload.get("event", hec_payload)
+    # A valid Splunk HEC payload must contain an "event" key (single event
+    # dict or batch list). Payloads without it are malformed.
+    if "event" not in hec_payload:
+        return []
+
+    events = hec_payload.get("event")
     if isinstance(events, dict):
         # Single event — wrap data under "event" key with metadata
         merged = dict(hec_metadata)

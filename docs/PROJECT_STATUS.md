@@ -41,7 +41,21 @@ M5 Stage 1 — Detection rule model + CRUD API — In progress
 - M5 Stage 4 — Adversary simulation — COMPLETE
 - M5 Stage 5 — First SIEM connector (Splunk HEC) — COMPLETE
 - M5 Stage 6 — Deployment (Docker, docker-compose, health checks) — COMPLETE
-- Modules A, B, G (Content Factory, Validation Engine, Correlation Engine) — COMPLETE
+- Modules A, B (Content Factory, Validation Engine) — COMPLETE
+- Module G (Detection & Correlation Engine) — COMPLETE
+  - Task 1: CorrelationRule engine — multi-event ordered sequence matching with time windows
+  - Task 2: Timestamp-aware correlation with safe handling of missing/malformed timestamps
+  - Task 3: Event grouping by user, host, IP, process attributes
+  - Task 4: Multiple matching conditions per step (field operators + Sigma-compatible detection)
+  - Task 5: Correlation evidence and matched-event references
+  - Task 6: Detection severity and MITRE ATT&CK context
+  - Task 7: Protection against unbounded event processing (max_events limit)
+  - Task 8: Clear evaluation results with match status and evidence
+  - Task 9: Authenticated API endpoints (CRUD + evaluate + results)
+  - Task 10: RBAC permissions (correlation:read/create/update/delete), deny-by-default
+  - Task 11: Database models (correlation_rules, correlation_results) + Alembic migration
+  - Task 12: Unit tests (35 tests) — all passing
+  - Task 13: Integration tests (15 tests) — written for real PostgreSQL CI
 - Module H (Alert & Incident Management) — COMPLETE
 - Modules I–M (Playbook Engine, Controlled Response, Threat Intel, AI Investigation, SOC Analytics) — COMPLETE
 

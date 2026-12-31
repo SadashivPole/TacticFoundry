@@ -59,6 +59,11 @@ PERMISSIONS = {
     "ti:create": "Create threat intelligence",
     # Audit
     "audit:read": "View audit logs",
+    # Correlation (Module G)
+    "correlation:read": "View correlation rules and results",
+    "correlation:create": "Create correlation rules",
+    "correlation:update": "Update correlation rules",
+    "correlation:delete": "Delete correlation rules",
     # System
     "system:config": "View and modify system configuration",
 }
@@ -82,6 +87,7 @@ ROLE_PERMISSIONS = {
         "ti:read", "ti:create",
         "audit:read",
         "system:config",
+        "correlation:read", "correlation:create", "correlation:update", "correlation:delete",
     },
     "detection_engineer": {
         "detection:read", "detection:create", "detection:update", "detection:delete",
@@ -90,6 +96,7 @@ ROLE_PERMISSIONS = {
         "alert:read",
         "playbook:read",
         "ti:read",
+        "correlation:read",
     },
     "soc_l1_analyst": {
         "alert:read", "alert:update",
@@ -118,6 +125,7 @@ ROLE_PERMISSIONS = {
         "playbook:read",
         "ti:read", "ti:create",
         "detection:read",
+        "correlation:read",
     },
     "incident_responder": {
         "alert:read", "alert:update",
@@ -126,6 +134,7 @@ ROLE_PERMISSIONS = {
         "playbook:read", "playbook:execute",
         "ti:read", "ti:create",
         "response:approve",
+        "correlation:read",
     },
     "read_only_auditor": {
         "alert:read",
@@ -137,6 +146,7 @@ ROLE_PERMISSIONS = {
         "user:read",
         "role:read",
         "siem:read",
+        "correlation:read",
     },
 }
 

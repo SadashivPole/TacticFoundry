@@ -25,7 +25,7 @@ C Detection-as-Code CI/CD — planned
 D Adversary Simulation — planned  
 E Telemetry Ingestion & Normalization — planned  
 F Multi-SIEM Connector Framework — planned  
-G Detection & Correlation Engine — planned  
+G Detection & Correlation Engine — implemented, unit tested  
 H Alert & Incident Management — planned  
 I Security Response Playbook Engine — planned  
 J Controlled Response Automation — planned  
@@ -127,5 +127,19 @@ Tables:
 - Rate limiting, input validation, output sanitization
 - No automatic production containment
 - Pydantic settings validation rejects insecure production config
+
+### Module G: Detection & Correlation Engine
+
+Correlation rules are stored in `correlation_rules` and match results in `correlation_results`. The engine:
+
+- Matches ordered event sequences within configurable time windows
+- Groups events by common attributes (user, host, IP, process)
+- Supports Sigma-compatible detection logic per step (reuses Module C evaluator)
+- Handles missing/malformed/out-of-order timestamps safely
+- Caps event processing at `max_events` to prevent unbounded work
+- Returns match status, matched-event references, and evidence
+- Does NOT create alerts, incidents, or execute response actions (Modules H, I, J)
+
+Permissions: `correlation:read/create/update/delete`, deny-by-default.
 
 See `SECURITY.md` for the full policy.

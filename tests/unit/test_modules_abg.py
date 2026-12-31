@@ -56,16 +56,18 @@ class TestCorrelationEngine:
             correlation_id="COR-001",
             name="Phishing to Execution",
             sequence=[
-                {"EventID": 1, "Image": "OUTLOOK.EXE"},
-                {"EventID": 4688, "Image": "cmd.exe"},
+                {"match_conditions": {"EventID": 1, "Image": "OUTLOOK.EXE"}},
+                {"match_conditions": {"EventID": 4688, "Image": "cmd.exe"}},
             ],
         )
         events = [
-            {"EventID": 4624, "User": "admin"},
-            {"EventID": 1, "Image": "OUTLOOK.EXE"},
-            {"EventID": 4688, "Image": "cmd.exe"},
+            {"EventID": 4624, "User": "admin", "event_time": "2026-12-28T10:00:00Z"},
+            {"EventID": 1, "Image": "OUTLOOK.EXE", "event_time": "2026-12-28T10:01:00Z"},
+            {"EventID": 4688, "Image": "cmd.exe", "event_time": "2026-12-28T10:02:00Z"},
         ]
-        assert rule.evaluate(events) is True
+        result = rule.evaluate(events)
+        assert result["matched"] is True
+        assert len(result["matched_events"]) == 2
 
     def test_correlation_sequence_no_match(self):
         """Test sequence correlation fails when steps are out of order or missing."""
@@ -73,9 +75,10 @@ class TestCorrelationEngine:
             correlation_id="COR-002",
             name="Sequence Rule",
             sequence=[
-                {"EventID": 1},
-                {"EventID": 2},
+                {"match_conditions": {"EventID": 1}},
+                {"match_conditions": {"EventID": 2}},
             ],
         )
         events = [{"EventID": 2}, {"EventID": 1}]
-        assert rule.evaluate(events) is False
+        result = rule.evaluate(events)
+        assert result["matched"] is False

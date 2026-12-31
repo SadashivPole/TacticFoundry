@@ -14,7 +14,7 @@ TacticFoundry helps cybersecurity teams author, validate, deploy, and manage sec
 | **Default Branch** | `main` |
 | **Python** | 3.11+ |
 | **Database** | PostgreSQL 15+ |
-| **CI** | GitHub Actions (Python 3.11–3.14 matrix), 278 tests passing |
+| **CI** | GitHub Actions (Python 3.11–3.14 matrix), 381 tests passing |
 | **Container** | Multi-stage Docker build, non-root runtime |
 
 ---

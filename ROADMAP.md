@@ -53,7 +53,7 @@ API endpoints:
 | M16 | AI investigation assistance | Planned |
 | M17 | Additional SIEM adapters | Planned |
 | M18 | SOC dashboards and reporting | Planned |
-| M19 | Security hardening and reliability | Planned |
+| M19 | Security hardening and reliability | In Progress |
 | M20 | End-to-end testing and production deployment preparation | Planned |
 | M21 | Public documentation and release preparation | Planned |
 

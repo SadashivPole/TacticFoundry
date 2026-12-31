@@ -34,7 +34,7 @@ python3 -m pytest
 
 ## Local test results (M3.2.2)
 
-### Unit tests (no database required) — 30 passed
+### Unit tests (no database required) — 33 passed
 
 | File | Tests | Status |
 |------|-------|--------|
@@ -42,9 +42,10 @@ python3 -m pytest
 | tests/unit/test_auth_hashing.py | 4 | passed |
 | tests/unit/test_rbac.py | 5 | passed |
 | tests/unit/test_m32_security.py | 19 | passed |
-| **Total** | **30** | **passed** |
+| tests/unit/test_health.py | 3 | passed |
+| **Total** | **33** | **passed** |
 
-### Integration tests (require real PostgreSQL) — 64 passed on CI
+### Integration tests (require real PostgreSQL) — 67 passed on CI
 
 Integration tests cover:
 - Organization isolation (two orgs, cross-org access denial)
@@ -57,6 +58,8 @@ Integration tests cover:
 - Transaction rollback
 - Genuine concurrency (ThreadPoolExecutor, independent DB sessions per worker)
 - Account lockout DoS (repeated attacks, recovery, no indefinite lockout)
+- Health endpoint readiness (database connectivity via SELECT 1)
+- Audit event persistence
 
 ### CI test matrix
 

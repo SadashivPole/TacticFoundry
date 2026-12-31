@@ -90,3 +90,10 @@ All roadmap modules A–M complete — M15–M21 (Intelligence, AI, scale & rele
 2. Rate-limit window tests only modified one bucket → all three buckets now expired consistently in tests
 3. Account lockout DoS test had wrong expectation — IP bucket blocks across usernames → rewritten to test IP-level, account-level, and unrelated account scenarios
 4. clear_rate_limit() docstring claimed combined bucket clearing → updated to match implementation (account bucket only)
+
+## M19 — Security hardening and reliability (2026-12-31)
+- Secret management: All hardcoded credentials (SECRET_KEY, SESSION_TOKEN_PEPPER, CSRF_SECRET_KEY, RATE_LIMIT_KEY, DATABASE_URL) removed from docker-compose.yml and replaced with environment variable substitutions. Credentials provided via Git-ignored .env file.
+- PostgreSQL restart resilience: Added restart: unless-stopped to postgres service.
+- Database-aware health checks: Added /health/ready endpoint that verifies database connectivity via SELECT 1; /health now reflects readiness; /health/live confirms process availability. Dockerfile HEALTHCHECK updated to use /health/ready.
+- Removed obsolete Compose version attribute.
+- Test coverage: Health endpoint unit tests (liveness, readiness, secret leakage, compatibility) and integration tests (DB readiness, AuditEvent persistence).

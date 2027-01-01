@@ -68,8 +68,8 @@ M19 — Security hardening and reliability — In progress
 - Modules I–M (Playbook Engine, Controlled Response, Threat Intel, AI Investigation, SOC Analytics) — COMPLETE
 
 ## Next task
-M19 — Security hardening and reliability — pending independent review and merge (PR #9).
-M20 — End-to-end testing and production deployment preparation — next milestone after M19 merge.
+M19 — Security hardening and reliability — COMPLETE — Merged into main via PR #9 on January 1, 2027.
+M20 — End-to-end testing and production deployment preparation — Current milestone.
 
 ## Git commits
 - M2: `0375ad7d4f2d3b0d9eba6ed8ddb2f46be074ecfa` (main)
@@ -88,6 +88,8 @@ M20 — End-to-end testing and production deployment preparation — next milest
 ## CI results
 - M3.2.2 CI: https://github.com/SadashivPole/TacticFoundry/actions/runs/51509392997 — SUCCESS (all 4 Python versions: 3.11, 3.12, 3.13, 3.14)
 - M4 CI: https://github.com/SadashivPole/TacticFoundry/actions/runs/51921847102 — SUCCESS (all 4 Python versions: 3.11, 3.12, 3.13, 3.14)
+- PR #9 / M19 CI: https://github.com/SadashivPole/TacticFoundry/actions/runs/53114616765 — SUCCESS (all 4 Python versions: 3.11, 3.12, 3.13, 3.14)
+- PR #9 Merge CI (run #188): https://github.com/SadashivPole/TacticFoundry/actions/runs/53115726193 — 4 jobs completed; all 4 jobs exited with code 1 due to Node.js 20 deprecation on GitHub Actions runners (actions/checkout@v4, actions/setup-python@v5 targeting Node.js 20 but running on Node.js 24), not due to test failures
 
 ## Test results
 - Unit: 381 passed (tests/unit/)

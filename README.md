@@ -368,7 +368,8 @@ pytest tests/integration
 pytest --cov=src/tacticfoundry
 ```
 
-CI runs 558 unit tests per Python version across Python 3.11–3.14 with integration tests against real PostgreSQL.
+CI runs 558 total tests per Python version (381 unit +
+    177 PostgreSQL integration tests) across Python 3.11–3.14 with integration tests against real PostgreSQL.
 
 ---
 

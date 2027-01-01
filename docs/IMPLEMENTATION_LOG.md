@@ -422,10 +422,7 @@ Files modified:
 - ROADMAP.md
 - docs/PROJECT_STATUS.md
 - src/tacticfoundry/api/app.py
-- src/tacticfoundry/sentinelforge_engine/rules/c2_beacon.py (ruff import reordering)
 
 Test outcomes: 381 passed, 0 failed
 
-Next task: Commit, push, open PR for M19 review
-
-Next task: M4 — Event ingestion and normalization (after PR #2 is merged)
+Next task: PR #9 open, CI passing, awaiting independent review

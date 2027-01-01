@@ -68,7 +68,8 @@ M19 — Security hardening and reliability — In progress
 - Modules I–M (Playbook Engine, Controlled Response, Threat Intel, AI Investigation, SOC Analytics) — COMPLETE
 
 ## Next task
-All roadmap modules A–M complete — M15–M21 (Intelligence, AI, scale & release) remaining as future work
+M19 — Security hardening and reliability — pending independent review and merge (PR #9).
+M20 — End-to-end testing and production deployment preparation — next milestone after M19 merge.
 
 ## Git commits
 - M2: `0375ad7d4f2d3b0d9eba6ed8ddb2f46be074ecfa` (main)

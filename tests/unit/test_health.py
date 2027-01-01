@@ -69,9 +69,16 @@ def test_health_ready_failure_no_secret_leakage() -> None:
 
 
 def test_health_compatibility_endpoint() -> None:
-    """The /health endpoint mirrors /health/ready behavior."""
-    client = TestClient(app)
-    ready_response = client.get("/health/ready")
-    compat_response = client.get("/health")
-    assert ready_response.status_code == compat_response.status_code
-    assert ready_response.json() == compat_response.json()
+    """The /health endpoint mirrors /health/ready behavior without database."""
+    mock_session = MagicMock()
+    mock_session.execute.return_value = None
+    mock_session.commit.return_value = None
+    mock_session.rollback.return_value = None
+    mock_session.close.return_value = None
+
+    with patch("tacticfoundry.api.app.SessionLocal", return_value=mock_session):
+        client = TestClient(app)
+        ready_response = client.get("/health/ready")
+        compat_response = client.get("/health")
+        assert ready_response.status_code == compat_response.status_code
+        assert ready_response.json() == compat_response.json()

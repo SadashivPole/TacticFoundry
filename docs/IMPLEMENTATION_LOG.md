@@ -389,4 +389,40 @@ Security concerns corrected:
 
 Remaining acceptance criteria for M3.2.2: ALL MET (CI verified on all 4 Python versions)
 
-Next task: M4 — Event ingestion and normalization (after PR #2 is merged)
+## 2026-12-31 — M19 Security Hardening Baseline
+
+Commands executed:
+- Created branch feat/m19-security-hardening-20261231 from commit 754f0f95e0a67acefb3eee6493c28367c5a660eb
+- Removed hardcoded credentials (SECRET_KEY, SESSION_TOKEN_PEPPER, CSRF_SECRET_KEY, RATE_LIMIT_KEY, DATABASE_URL) from docker-compose.yml; replaced with environment variable substitutions
+- Updated docker-compose.yml: removed obsolete version field; added restart: unless-stopped to postgres service
+- Created Git-ignored .env with new cryptographically secure credentials (all previously committed credentials treated as compromised)
+- Updated .env.example with placeholder template values
+- Rotated PostgreSQL role password via ALTER ROLE; verified application connectivity with SELECT 1
+- Created database backup at /c/Users/legen/AppData/Local/Temp/tacticfoundry_backup_20261231_173958.sql (18994 bytes, verified readable)
+- Preserved existing named volume tacticfoundry_tacticfoundry_pgdata
+- Added /health/live, /health/ready, /health endpoints to src/tacticfoundry/api/app.py (/health/ready verifies DB connectivity via SELECT 1; returns HTTP 503 on failure without sensitive details)
+- Updated Dockerfile HEALTHCHECK to use /health/ready
+- Created tests/unit/test_health.py (liveness, readiness without DB dependence, secret leakage, compatibility)
+- Created tests/integration/test_health.py (DB readiness success, compatibility, AuditEvent persistence)
+- Updated README.md, ROADMAP.md, docs/PROJECT_STATUS.md, docs/TESTING.md
+- Ran ruff check/format on modified files: all passed
+- Ran mypy on modified files: all passed
+- Ran full unit test suite: 381 passed, 0 failed
+
+Files created:
+- tests/unit/test_health.py
+- tests/integration/test_health.py
+- .env (Git-ignored)
+
+Files modified:
+- docker-compose.yml
+- .env.example
+- Dockerfile
+- README.md
+- ROADMAP.md
+- docs/PROJECT_STATUS.md
+- src/tacticfoundry/api/app.py
+
+Test outcomes: 381 passed, 0 failed
+
+Next task: PR #9 open, CI passing, awaiting independent review

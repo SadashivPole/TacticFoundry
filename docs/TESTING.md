@@ -44,9 +44,16 @@ python3 -m pytest
 | tests/unit/test_m32_security.py | 19 | passed |
 | **Total** | **30** | **passed** |
 
-### Integration tests (require real PostgreSQL) — 64 passed on CI
+### M19 Coverage — Health endpoint tests
 
-Integration tests cover:
+| File | Tests | Status |
+|------|-------|--------|
+| tests/unit/test_health.py | 4 | passed |
+| tests/integration/test_health.py | 3 | passed |
+
+### Historical M3.2.2 Integration tests (require real PostgreSQL) — 64 passed on CI
+
+Historical integration tests cover:
 - Organization isolation (two orgs, cross-org access denial)
 - Role assignment security (org-scoped, duplicate prevention, self-escalation)
 - Database-driven permission enforcement (org-scoped permissions)
@@ -77,13 +84,10 @@ TacticFoundry distinguishes honestly between:
 
 These statuses are never interchangeable.
 
-## Test counts by category (M3.2.2)
+## CI totals per Python version
 
 | Category | Count |
 |----------|-------|
-| Unit tests | 30 |
-| PostgreSQL integration tests | 64 (CI-verified against real PostgreSQL) |
-| API security tests | Included in integration (CSRF, RBAC, rate limiting) |
-| Migration tests | Runs on CI (alembic upgrade head before tests) |
-| Concurrency tests | 13 (ThreadPoolExecutor, independent DB sessions per worker) |
-| **Total** | **94** |
+| Unit tests | 381 |
+| Integration tests | 177 |
+| **Total** | **558** |

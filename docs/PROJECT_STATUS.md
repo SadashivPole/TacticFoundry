@@ -3,7 +3,15 @@
 Updated after each milestone. Never fabricate progress.
 
 ## Current milestone
-M5 Stage 1 — Detection rule model + CRUD API — In progress
+M19 — Security hardening and reliability — In progress
+
+- Externalized all hardcoded credentials from docker-compose.yml (SECRET_KEY, SESSION_TOKEN_PEPPER, CSRF_SECRET_KEY, RATE_LIMIT_KEY, DATABASE_URL) → environment variable substitutions
+- Rotated PostgreSQL role password via ALTER ROLE; created verified database backup outside repository
+- Added restart: unless-stopped to PostgreSQL service for restart resilience
+- Added /health/live (process availability), /health/ready (database connectivity via SELECT 1), /health (compatibility)
+- Dockerfile HEALTHCHECK updated to use /health/ready; removed obsolete Compose version attribute
+- Added health endpoint unit and integration tests (liveness, readiness, secret leakage, compatibility, AuditEvent persistence)
+- All commits use Sadashiv Pole <sadashivpole1@gmail.com>
 
 ## Completed
 - M0: Environment and GitHub audit
@@ -60,7 +68,8 @@ M5 Stage 1 — Detection rule model + CRUD API — In progress
 - Modules I–M (Playbook Engine, Controlled Response, Threat Intel, AI Investigation, SOC Analytics) — COMPLETE
 
 ## Next task
-All roadmap modules A–M complete — M15–M21 (Intelligence, AI, scale & release) remaining as future work
+M19 — Security hardening and reliability — pending independent review and merge (PR #9).
+M20 — End-to-end testing and production deployment preparation — next milestone after M19 merge.
 
 ## Git commits
 - M2: `0375ad7d4f2d3b0d9eba6ed8ddb2f46be074ecfa` (main)
@@ -81,12 +90,19 @@ All roadmap modules A–M complete — M15–M21 (Intelligence, AI, scale & rele
 - M4 CI: https://github.com/SadashivPole/TacticFoundry/actions/runs/51921847102 — SUCCESS (all 4 Python versions: 3.11, 3.12, 3.13, 3.14)
 
 ## Test results
-- Unit: 30 + 56 = 86 passed (tests/unit/)
-- Integration: 64 + 23 = 87 passed against real PostgreSQL on CI (tests/integration/)
-- Total: 173 tests passing
+- Unit: 381 passed (tests/unit/)
+- Integration: 177 passed against real PostgreSQL on CI (tests/integration/)
+- Total: 558 tests passing per Python version
 
 ## Security issues corrected (M3.2.2)
 1. CSRF authentication-source confusion — cookie vs Bearer decision was inconsistent → authoritative decision, ambiguous credentials rejected
 2. Rate-limit window tests only modified one bucket → all three buckets now expired consistently in tests
 3. Account lockout DoS test had wrong expectation — IP bucket blocks across usernames → rewritten to test IP-level, account-level, and unrelated account scenarios
 4. clear_rate_limit() docstring claimed combined bucket clearing → updated to match implementation (account bucket only)
+
+## M19 — Security hardening and reliability (2026-12-31)
+- Secret management: All hardcoded credentials (SECRET_KEY, SESSION_TOKEN_PEPPER, CSRF_SECRET_KEY, RATE_LIMIT_KEY, DATABASE_URL) removed from docker-compose.yml and replaced with environment variable substitutions. Credentials provided via Git-ignored .env file.
+- PostgreSQL restart resilience: Added restart: unless-stopped to postgres service.
+- Database-aware health checks: Added /health/ready endpoint that verifies database connectivity via SELECT 1; /health now reflects readiness; /health/live confirms process availability. Dockerfile HEALTHCHECK updated to use /health/ready.
+- Removed obsolete Compose version attribute.
+- Test coverage: Health endpoint unit tests (liveness, readiness, secret leakage, compatibility) and integration tests (DB readiness, AuditEvent persistence).

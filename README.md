@@ -14,7 +14,7 @@ TacticFoundry helps cybersecurity teams author, validate, deploy, and manage sec
 | **Default Branch** | `main` |
 | **Python** | 3.11+ |
 | **Database** | PostgreSQL 15+ |
-| **CI** | GitHub Actions (Python 3.11–3.14 matrix), 278 tests passing |
+| **CI** | GitHub Actions (Python 3.11–3.14 matrix), 558 tests passing per version |
 | **Container** | Multi-stage Docker build, non-root runtime |
 
 ---
@@ -116,6 +116,16 @@ TacticFoundry/
 # Clone the repository
 git clone https://github.com/SadashivPole/TacticFoundry.git
 cd TacticFoundry
+
+# Copy environment template (Windows: Copy-Item .env.example .env)
+cp .env.example .env
+
+# Replace all placeholder secrets in .env with real values before starting:
+# - POSTGRES_PASSWORD must match the password in DATABASE_URL
+# - DATABASE_URL hostname is 'postgres' when running inside Docker Compose
+#   (Docker Compose service name resolves the container)
+#   Use 'localhost' when running Python outside Docker.
+#   Example: DATABASE_URL=postgresql+psycopg2://tacticfoundry:password@localhost:5432/tacticfoundry
 
 # Start PostgreSQL and the application
 docker compose up -d
@@ -368,7 +378,8 @@ pytest tests/integration
 pytest --cov=src/tacticfoundry
 ```
 
-CI runs 278 unit tests across Python 3.11–3.14 with integration tests against real PostgreSQL.
+CI runs 558 total tests per Python version (381 unit +
+    177 PostgreSQL integration tests) across Python 3.11–3.14 with integration tests against real PostgreSQL.
 
 ---
 

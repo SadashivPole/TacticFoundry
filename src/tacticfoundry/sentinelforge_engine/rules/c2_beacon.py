@@ -14,8 +14,8 @@ https://github.com/SadashivPole/sentinelforge-ai).
 from __future__ import annotations
 
 import statistics
-from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from dataclasses import dataclass, field
 from typing import Any
 
 from tacticfoundry.sentinelforge_engine.base import (
@@ -29,7 +29,7 @@ from tacticfoundry.sentinelforge_engine.normalizer import NetworkInfo, Normalize
 
 
 def _parse_timestamp(value: str | None):
-    from datetime import datetime
+    from datetime import UTC, datetime
 
     if not value:
         return None

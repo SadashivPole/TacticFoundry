@@ -426,3 +426,28 @@ Files modified:
 Test outcomes: 381 passed, 0 failed
 
 Next task: PR #9 open, CI passing, awaiting independent review
+
+## 2027-01-01 — M19 Merged into Main (Post-Merge Verification)
+
+PR #9 merged into main via merge commit ad5327d20e496eacc1784ca6dbee93da128c01ac on January 1, 2027.
+
+Post-merge verification:
+- Local worktree updated to origin/main at ad5327d20e496eacc1784ca6dbee93da128c01ac
+- Docker image rebuilt from merged commit and containers restarted with existing volume tacticfoundry_tacticfoundry_pgdata preserved
+- PostgreSQL container: healthy
+- Application container: healthy
+- /health/live: HTTP 200
+- /health/ready: HTTP 200 (database connectivity verified via SELECT 1)
+- /health: HTTP 200
+- Application database connectivity: verified (SELECT 1 returns 1)
+- Secrets remain externalized in docker-compose.yml via ${VAR} substitutions
+- .env remains Git-ignored
+
+CI results:
+- PR #9 / M19 CI: https://github.com/SadashivPole/TacticFoundry/actions/runs/53114616765 — SUCCESS (all 4 Python versions)
+- PR #9 Merge CI (run #188): https://github.com/SadashivPole/TacticFoundry/actions/runs/53115726193 — 4 jobs completed; all 4 jobs exited with code 1 due to flaky C2 beacon test (datetime minute overflow at hour boundary), not due to Node.js 20 deprecation (Node.js 20 deprecation was a warning, not the cause)
+- PR #10 CI: https://github.com/SadashivPole/TacticFoundry/actions/runs/53121359167 — SUCCESS (all 4 Python versions); fixed C2 beacon test timestamp arithmetic
+
+M19 marked COMPLETE after runtime verification.
+PR #10 — Fix flaky C2 beacon test due to hour boundary — Open, pending independent review.
+Next milestone: M20 — End-to-end testing and production deployment preparation (after PR #10 merge).

@@ -5,7 +5,7 @@ Runs without PostgreSQL — uses only the detection engine base classes.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from tacticfoundry.sentinelforge_engine.base import (
     Severity,
@@ -347,10 +347,10 @@ class TestC2BeaconRule:
         rule = C2BeaconRule()
         rule.min_connections = 6
 
-        base = datetime.now(UTC)
+        base = datetime(2027, 1, 1, 12, 0, 0, tzinfo=UTC)
         events = []
         for i in range(6):
-            ts = base.replace(minute=base.minute + i)
+            ts = base + timedelta(minutes=i)
             events.append(
                 _make_event(
                     event_id=f"evt-{i}",

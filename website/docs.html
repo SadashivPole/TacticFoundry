@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Docs — TacticFoundry</title>
+  <meta name="description" content="TacticFoundry quickstart, configuration reference, testing guide and API overview." />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1119'/%3E%3Cpath d='M8 9h16v3H18v11h-4V12H8z' fill='%234de3c1'/%3E%3C/svg%3E" />
+</head>
+<body>
+  <div class="backdrop" aria-hidden="true"></div>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="index.html" aria-label="TacticFoundry home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="26" height="26"><rect width="32" height="32" rx="7" fill="#0f1a24"/><path d="M8 9h16v3.4H18V24h-4V12.4H8z" fill="#4de3c1"/></svg>
+        </span>
+        <span class="brand-name">TacticFoundry</span>
+      </a>
+      <nav class="nav" aria-label="Primary">
+        <a href="platform.html">Platform</a>
+        <a href="security.html">Security</a>
+        <a href="docs.html" class="active">Docs</a>
+        <a href="index.html#roadmap">Roadmap</a>
+      </nav>
+      <div class="header-actions">
+        <a class="btn btn-ghost btn-small" href="https://github.com/SadashivPole/TacticFoundry" target="_blank" rel="noopener">GitHub</a>
+        <button class="nav-toggle" id="navToggle" type="button" aria-label="Toggle navigation" aria-expanded="false"><span></span><span></span><span></span></button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="subhero">
+      <div class="wrap">
+        <p class="eyebrow"><span class="pulse"></span> Documentation</p>
+        <h1>Quickstart, configuration &amp; <span class="grad">API reference</span></h1>
+        <p class="lead">Get TacticFoundry running locally in a few minutes, then explore the auto-generated interactive API documentation at <code class="inline-code">/docs</code>.</p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap doc-layout">
+        <!-- Sidebar -->
+        <aside class="doc-side">
+          <p class="side-title">On this page</p>
+          <a href="#run-docker">Docker Compose</a>
+          <a href="#run-local">Local development</a>
+          <a href="#config">Configuration</a>
+          <a href="#testing">Testing</a>
+          <a href="#health">Health probes</a>
+          <a href="#endpoints">API reference</a>
+          <a href="#repo-docs">Repository docs</a>
+        </aside>
+
+        <div class="doc-main">
+          <section class="doc-block" id="run-docker">
+            <h2>1 · Run with Docker Compose <span class="pill pill-live">Recommended</span></h2>
+            <p>Start PostgreSQL and the application, confirm the app is healthy, and open the Swagger UI.</p>
+            <div class="terminal">
+              <div class="terminal-bar"><span class="dot dot-r"></span><span class="dot dot-y"></span><span class="dot dot-g"></span><span class="terminal-title">terminal</span></div>
+              <pre class="terminal-body"><code><span class="t-cmd">$</span> git clone https://github.com/SadashivPole/TacticFoundry.git
+<span class="t-cmd">$</span> cd TacticFoundry
+<span class="t-cmd">$</span> docker compose up -d
+<span class="t-cmd">$</span> docker compose ps
+<span class="t-cmd">$</span> curl http://localhost:8000/health/ready
+<span class="t-dim"># API docs →</span> <span class="t-acc">http://localhost:8000/docs</span></code></pre>
+              <button class="copy-btn" type="button" data-copy-target="docker-code" aria-label="Copy Docker commands"><span class="copy-label">Copy</span></button>
+              <template id="docker-code">git clone https://github.com/SadashivPole/TacticFoundry.git
+cd TacticFoundry
+docker compose up -d
+docker compose ps
+curl http://localhost:8000/health/ready</template>
+            </div>
+            <p class="doc-note">Secrets are supplied through environment variables — see <code>.env.example</code> for the full template.</p>
+          </section>
+
+          <section class="doc-block" id="run-local">
+            <h2>2 · Local development</h2>
+            <div class="terminal">
+              <div class="terminal-bar"><span class="dot dot-r"></span><span class="dot dot-y"></span><span class="dot dot-g"></span><span class="terminal-title">local dev</span></div>
+              <pre class="terminal-body"><code><span class="t-cmd">$</span> python -m venv .venv
+<span class="t-cmd">$</span> source .venv/bin/activate   <span class="t-dim"># Windows: .venv\Scripts\activate</span>
+<span class="t-cmd">$</span> pip install -e <span class="t-str">".[test]"</span>
+<span class="t-cmd">$</span> alembic upgrade head
+<span class="t-cmd">$</span> uvicorn tacticfoundry.api.app:app --reload --host 0.0.0.0 --port 8000</code></pre>
+              <button class="copy-btn" type="button" data-copy-target="local-code" aria-label="Copy local dev commands"><span class="copy-label">Copy</span></button>
+              <template id="local-code">python -m venv .venv
+source .venv/bin/activate
+pip install -e ".[test]"
+alembic upgrade head
+uvicorn tacticfoundry.api.app:app --reload --host 0.0.0.0 --port 8000</template>
+            </div>
+            <p class="doc-note">Requires Python 3.11+ and a running PostgreSQL 15+ instance with <code>DATABASE_URL</code> set.</p>
+          </section>
+
+          <section class="doc-block" id="config">
+            <h2>Configuration reference</h2>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Variable</th><th>Description</th><th>Production</th></tr></thead>
+                <tbody>
+                  <tr><td><code>DATABASE_URL</code></td><td>SQLAlchemy connection URL</td><td>Required</td></tr>
+                  <tr><td><code>ENVIRONMENT</code></td><td>development · staging · production</td><td>Required</td></tr>
+                  <tr><td><code>SECRET_KEY</code></td><td>Secret for signing tokens</td><td>Required, 32+ chars</td></tr>
+                  <tr><td><code>SESSION_TOKEN_PEPPER</code></td><td>Pepper for session HMAC digests</td><td>Required, 32+ chars</td></tr>
+                  <tr><td><code>CSRF_SECRET_KEY</code></td><td>CSRF token signing key</td><td>Required, 32+ chars</td></tr>
+                  <tr><td><code>RATE_LIMIT_KEY</code></td><td>Bucket identifier hashing key</td><td>Required</td></tr>
+                  <tr><td><code>SESSION_COOKIE_SECURE</code></td><td>HTTPS-only session cookie</td><td>Must be true</td></tr>
+                  <tr><td><code>SESSION_COOKIE_SAMESITE</code></td><td>lax · strict · none</td><td>lax or strict</td></tr>
+                  <tr><td><code>BOOTSTRAP_ADMIN_EMAIL</code></td><td>Email of bootstrapped admin</td><td>Optional</td></tr>
+                  <tr><td><code>BOOTSTRAP_ADMIN_USERNAME</code></td><td>Username of bootstrapped admin</td><td>Optional</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="doc-note">Generate secure values with <code>python -c "import secrets; print(secrets.token_urlsafe(32))"</code>.</p>
+          </section>
+
+          <section class="doc-block" id="testing">
+            <h2>Testing</h2>
+            <div class="terminal">
+              <div class="terminal-bar"><span class="dot dot-r"></span><span class="dot dot-y"></span><span class="dot dot-g"></span><span class="terminal-title">pytest</span></div>
+              <pre class="terminal-body"><code><span class="t-cmd">$</span> pytest tests/unit          <span class="t-dim"># no database required</span>
+<span class="t-cmd">$</span> pytest tests/integration   <span class="t-dim"># real PostgreSQL</span>
+<span class="t-cmd">$</span> pytest                      <span class="t-dim"># everything</span></code></pre>
+            </div>
+            <p class="doc-note">558 tests run on GitHub Actions across Python 3.11, 3.12, 3.13 and 3.14, with integration suites against a real PostgreSQL service.</p>
+          </section>
+
+          <section class="doc-block" id="health">
+            <h2>Health probes</h2>
+            <div class="endpoint-list">
+              <code>GET /health/live&nbsp;&nbsp; — process availability</code>
+              <code>GET /health/ready — database connectivity (SELECT 1)</code>
+              <code>GET /health&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; — compatibility endpoint</code>
+            </div>
+            <p class="doc-note">The container <code>HEALTHCHECK</code> uses <code>/health/ready</code>.</p>
+          </section>
+
+          <section class="doc-block" id="endpoints">
+            <h2>API reference overview</h2>
+            <p>Seventy routes live under <code>/api/v1</code>. The live, generated schema is available at <code>/docs</code> and <code>/openapi.json</code> when the server is running.</p>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Group</th><th>Base path</th><th>Examples</th></tr></thead>
+                <tbody>
+                  <tr><td>Authentication</td><td><code>/api/v1/auth</code></td><td>login · logout · me · password/change · csrf-token</td></tr>
+                  <tr><td>Users &amp; RBAC</td><td><code>/api/v1/users</code></td><td>list · create · roles · permissions</td></tr>
+                  <tr><td>Events</td><td><code>/api/v1/events</code></td><td>ingest · batch · mappings · normalize · outbox</td></tr>
+                  <tr><td>Detection rules</td><td><code>/api/v1/detection-rules</code></td><td>CRUD · evaluate</td></tr>
+                  <tr><td>Sigma</td><td><code>/api/v1/sigma</code></td><td>import</td></tr>
+                  <tr><td>SentinelForge</td><td><code>/api/v1/sentinelforge</code></td><td>evaluate · rules · evaluation · sync</td></tr>
+                  <tr><td>Correlation</td><td><code>/api/v1/correlation</code></td><td>rules CRUD · evaluate · results</td></tr>
+                  <tr><td>Adversary simulation</td><td><code>/api/v1/adversary</code></td><td>tests · simulate</td></tr>
+                  <tr><td>SIEM connectors</td><td><code>/api/v1/connectors</code></td><td>list · splunk/ingest</td></tr>
+                  <tr><td>Alerts &amp; incidents</td><td><code>/api/v1/alerts</code> · <code>/incidents</code></td><td>CRUD · filtering</td></tr>
+                  <tr><td>Playbooks</td><td><code>/api/v1/playbooks</code></td><td>CRUD</td></tr>
+                  <tr><td>Response actions</td><td><code>/api/v1/response-actions</code></td><td>CRUD · approval-gated</td></tr>
+                  <tr><td>Threat intel</td><td><code>/api/v1/threat-indicators</code></td><td>CRUD</td></tr>
+                  <tr><td>AI suggestions</td><td><code>/api/v1/ai-suggestions</code></td><td>create · list · update</td></tr>
+                  <tr><td>Analytics</td><td><code>/api/v1/analytics</code></td><td>metrics · alerts/summary</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="doc-block" id="repo-docs">
+            <h2>Repository docs</h2>
+            <div class="link-grid">
+              <a class="link-card" href="https://github.com/SadashivPole/TacticFoundry/blob/main/README.md" target="_blank" rel="noopener"><strong>README</strong><span>Full project reference</span></a>
+              <a class="link-card" href="https://github.com/SadashivPole/TacticFoundry/blob/main/ARCHITECTURE.md" target="_blank" rel="noopener"><strong>Architecture</strong><span>Design decisions &amp; boundaries</span></a>
+              <a class="link-card" href="https://github.com/SadashivPole/TacticFoundry/blob/main/docs/PROJECT_STATUS.md" target="_blank" rel="noopener"><strong>Project status</strong><span>Milestones &amp; verification</span></a>
+              <a class="link-card" href="https://github.com/SadashivPole/TacticFoundry/blob/main/docs/TESTING.md" target="_blank" rel="noopener"><strong>Testing</strong><span>Test strategy &amp; commands</span></a>
+              <a class="link-card" href="https://github.com/SadashivPole/TacticFoundry/blob/main/SECURITY.md" target="_blank" rel="noopener"><strong>Security</strong><span>Policy &amp; disclosure</span></a>
+              <a class="link-card" href="https://github.com/SadashivPole/TacticFoundry/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener"><strong>Contributing</strong><span>Workflow &amp; guidelines</span></a>
+            </div>
+          </section>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" width="22" height="22"><rect width="32" height="32" rx="7" fill="#0f1a24"/><path d="M8 9h16v3.4H18V24h-4V12.4H8z" fill="#4de3c1"/></svg></span>
+        <span>TacticFoundry</span>
+      </div>
+      <p class="footer-note">Apache-2.0 licensed. Documentation is maintained in the repository; this page mirrors the quickstart highlights.</p>
+      <div class="footer-links">
+        <a href="index.html">Home</a>
+        <a href="platform.html">Platform</a>
+        <a href="security.html">Security</a>
+        <a href="https://github.com/SadashivPole/TacticFoundry" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

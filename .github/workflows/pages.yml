@@ -1,0 +1,32 @@
+name: Deploy website
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "website/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Publish website to gh-pages
+        run: |
+          mkdir -p /tmp/site
+          cp -r website/. /tmp/site/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin gh-pages
+          git checkout gh-pages
+          find . -maxdepth 1 -type f \( -name '*.html' -o -name '*.css' -o -name '*.js' \) -delete
+          cp -r /tmp/site/. .
+          git add -A
+          git diff --cached --quiet || git commit -m "Deploy website from main ($GITHUB_SHA)"
+          git push origin gh-pages

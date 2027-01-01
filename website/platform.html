@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Platform — TacticFoundry</title>
+  <meta name="description" content="TacticFoundry platform breakdown: modules A–M, the SentinelForge detection engine, correlation, SIEM connectors and API surface." />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1119'/%3E%3Cpath d='M8 9h16v3H18v11h-4V12H8z' fill='%234de3c1'/%3E%3C/svg%3E" />
+</head>
+<body>
+  <div class="backdrop" aria-hidden="true"></div>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="index.html" aria-label="TacticFoundry home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="26" height="26"><rect width="32" height="32" rx="7" fill="#0f1a24"/><path d="M8 9h16v3.4H18V24h-4V12.4H8z" fill="#4de3c1"/></svg>
+        </span>
+        <span class="brand-name">TacticFoundry</span>
+      </a>
+      <nav class="nav" aria-label="Primary">
+        <a href="platform.html" class="active">Platform</a>
+        <a href="security.html">Security</a>
+        <a href="docs.html">Docs</a>
+        <a href="index.html#roadmap">Roadmap</a>
+      </nav>
+      <div class="header-actions">
+        <a class="btn btn-ghost btn-small" href="https://github.com/SadashivPole/TacticFoundry" target="_blank" rel="noopener">GitHub</a>
+        <button class="nav-toggle" id="navToggle" type="button" aria-label="Toggle navigation" aria-expanded="false"><span></span><span></span><span></span></button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="subhero">
+      <div class="wrap">
+        <p class="eyebrow"><span class="pulse"></span> Platform</p>
+        <h1>Everything between <span class="grad">raw telemetry</span> and <span class="grad">approved response</span>.</h1>
+        <p class="lead">TacticFoundry is organized as thirteen modules (A–M) plus the ported SentinelForge detection engine. Every module is implemented on <code class="inline-code">main</code> and exposed through authenticated, RBAC-governed API routes.</p>
+        <div class="subhero-stats">
+          <div><strong>13</strong><span>modules A–M</span></div>
+          <div><strong>70</strong><span>API routes</span></div>
+          <div><strong>12</strong><span>SentinelForge rules</span></div>
+          <div><strong>558</strong><span>CI tests</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="kicker">The pipeline</p>
+          <h2>How data flows through the platform</h2>
+        </div>
+        <div class="flow-grid">
+          <article class="flow-card reveal">
+            <span class="flow-num">1</span>
+            <h3>Ingest</h3>
+            <p>Events arrive via the REST API or the Splunk HEC connector, individually or as a transactional batch.</p>
+            <code>POST /api/v1/events</code>
+          </article>
+          <article class="flow-card reveal">
+            <span class="flow-num">2</span>
+            <h3>Normalize</h3>
+            <p>Field mappings and transforms convert raw fields to the OCSF-aligned event model; MITRE ATT&amp;CK context is attached.</p>
+            <code>POST /api/v1/events/normalize</code>
+          </article>
+          <article class="flow-card reveal">
+            <span class="flow-num">3</span>
+            <h3>Detect</h3>
+            <p>Sigma-compatible rules, deterministic SentinelForge rules and ordered correlation sequences evaluate the stream.</p>
+            <code>POST /api/v1/sentinelforge/evaluate</code>
+          </article>
+          <article class="flow-card reveal">
+            <span class="flow-num">4</span>
+            <h3>Investigate</h3>
+            <p>Findings become alerts and incidents. Playbooks, threat intel and AI suggestions give analysts context.</p>
+            <code>/api/v1/playbooks</code>
+          </article>
+          <article class="flow-card reveal">
+            <span class="flow-num">5</span>
+            <h3>Respond</h3>
+            <p>Response actions are recorded with an audit trail and require explicit approval — never automatic containment.</p>
+            <code>/api/v1/response-actions</code>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="kicker">Engine spotlight</p>
+          <h2>SentinelForge detection engine</h2>
+          <p class="section-sub">A deterministic Python detection engine ported into TacticFoundry with MIT license attribution. It produces traceable evidence, attaches MITRE ATT&amp;CK metadata and evaluates detection quality — while reusing TacticFoundry's PostgreSQL models (Event, DetectionRule, Alert, Incident) and auth/RBAC. No second database.</p>
+        </div>
+
+        <div class="sf-grid">
+          <div class="sf-card reveal">
+            <h3>12 built-in rules</h3>
+            <div class="chip-grid">
+              <span class="chip">c2_beacon</span>
+              <span class="chip">powershell</span>
+              <span class="chip">failed_logins</span>
+              <span class="chip">password_spray</span>
+              <span class="chip">disable_defender</span>
+              <span class="chip">event_log_clearing</span>
+              <span class="chip">local_account_creation</span>
+              <span class="chip">scheduled_task</span>
+              <span class="chip">lolbin_proxy_execution</span>
+              <span class="chip">automated_discovery_burst</span>
+              <span class="chip">processtree</span>
+              <span class="chip">windows_command_shell</span>
+            </div>
+          </div>
+          <div class="sf-card reveal">
+            <h3>What it provides</h3>
+            <ul class="tick-list">
+              <li>Deterministic rules with structured evidence</li>
+              <li>ATT&amp;CK technique catalogue and confidence levels</li>
+              <li>Event-level and rule-level detection quality metrics</li>
+              <li>Rule registry with TacticFoundry mapping</li>
+              <li>Sync into the existing detection-rule store</li>
+            </ul>
+          </div>
+          <div class="sf-card reveal">
+            <h3>API endpoints</h3>
+            <div class="endpoint-list">
+              <code>POST /api/v1/sentinelforge/evaluate</code>
+              <code>GET&nbsp; /api/v1/sentinelforge/rules</code>
+              <code>GET&nbsp; /api/v1/sentinelforge/rules/{rule_id}</code>
+              <code>GET&nbsp; /api/v1/sentinelforge/evaluation</code>
+              <code>POST /api/v1/sentinelforge/sync</code>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="kicker">Modules A–M</p>
+          <h2>Thirteen modules, each independently versioned</h2>
+        </div>
+
+        <div class="module-detail-list">
+          <article class="detail-row reveal">
+            <div class="detail-letter">A</div>
+            <div class="detail-body"><h3>Detection Content Factory</h3><p>Rule library with Sigma support and MITRE ATT&amp;CK mapping.</p></div>
+            <span class="pill pill-live">Implemented</span>
+          </article>
+          <article class="detail-row reveal">
+            <div class="detail-letter">B</div>
+            <div class="detail-body"><h3>Detection Validation Engine</h3><p>YAML / Sigma schema validation with positive and negative fixtures.</p></div>
+            <span class="pill pill-live">Implemented</span>
+          </article>
+          <article class="detail-row reveal">
+            <div class="detail-letter">C</div>
+            <div class="detail-body"><h3>Detection-as-Code CI/CD</h3><p>GitHub Actions validation and staged deployment pipelines.</p></div>
+            <span class="pill pill-live">Implemented</span>
+          </article>
+          <article class="detail-row reveal">
+            <div class="detail-letter">D</div>
+            <div class="detail-body"><h3>Adversary Simulation</h3><p>Atomic technique simulation with detection-rule evaluation and coverage reporting.</p></div>
+            <span class="pill pill-live">Implemented</span>
+          </article>
+          <article class="detail-row reveal">
+            <div class="detail-letter">E</div>
+            <div class="detail-body"><h3>Telemetry Ingestion &amp; Normalization</h3><p>OCSF-aligned event model, mapping transforms, MITRE enrichment and durable outbox with dead-lettering.</p></div>
+            <span class="pill pill-live">Implemented</span>
+          </article>
+          <article class="detail-row reveal">
+            <div class="detail-letter">F</div>
+            <div class="detail-body"><h3>Multi-SIEM Connector Framework</h3><p>Splunk HEC connector implemented; the adapter framework is ready for more SIEMs.</p></div>
+            <span class="pill pill-live">Splunk HEC</span>
+          </article>
+          <article class="detail-row reveal">
+            <div class="detail-letter">G</div>
+            <div class="detail-body"><h3>Detection &amp; Correlation Engine</h3><p>Ordered multi-event sequences with time windows, attribute grouping, Sigma-compatible evaluation, evidence and ATT&amp;CK context.</p></div>
+            <span class="pill pill-live">Implemented</span>
+          </article>
+          <article class="detail-row reveal">
+            <div class="detail-letter">H</div>
+            <div class="detail-body"><h3>Alert &amp; Incident Management</h3><p>Full CRUD for alerts and incidents with filtering and lifecycle tracking.</p></div>
+            <span class="pill pill-live">Implemented</span>
+          </article>
+          <article class="detail-row reveal">
+            <div class="detail-letter">I</div>
+            <div class="detail-body"><h3>Security Response Playbook Engine</h3><p>Declarative, version-controlled investigation playbooks for standardized response.</p></div>
+            <span class="pill pill-live">Implemented</span>
+          </article>
+          <article class="detail-row reveal">
+            <div class="detail-letter">J</div>
+            <div class="detail-body"><h3>Controlled Response Automation</h3><p>Approval-gated response actions with an audit trail — never auto-block.</p></div>
+            <span class="pill pill-live">Implemented</span>
+          </article>
+          <article class="detail-row reveal">
+            <div class="detail-letter">K</div>
+            <div class="detail-body"><h3>Threat Intelligence</h3><p>Threat indicator management and enrichment workflows.</p></div>
+            <span class="pill pill-live">Implemented</span>
+          </article>
+          <article class="detail-row reveal">
+            <div class="detail-letter">L</div>
+            <div class="detail-body"><h3>AI-Assisted Investigation</h3><p>LLM-augmented investigation suggestions that stay human-reviewed.</p></div>
+            <span class="pill pill-live">Implemented</span>
+          </article>
+          <article class="detail-row reveal">
+            <div class="detail-letter">M</div>
+            <div class="detail-body"><h3>SOC Analytics &amp; Reporting</h3><p>Detection coverage, alert summary and SOC metrics endpoints.</p></div>
+            <span class="pill pill-live">Implemented</span>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="kicker">API surface</p>
+          <h2>Grouped by module</h2>
+          <p class="section-sub">All routes are under <code class="inline-code">/api/v1</code> and require authentication and the relevant permission. Interactive docs are served at <code class="inline-code">/docs</code> when the app runs.</p>
+        </div>
+
+        <div class="api-grid">
+          <div class="api-card reveal"><h3>Authentication</h3><code>/auth/login</code><code>/auth/logout</code><code>/auth/me</code><code>/auth/password/change</code><code>/auth/csrf-token</code></div>
+          <div class="api-card reveal"><h3>Users &amp; RBAC</h3><code>/users</code><code>/users/{id}/roles</code><code>/users/roles</code><code>/users/permissions</code></div>
+          <div class="api-card reveal"><h3>Events</h3><code>/events</code><code>/events/batch</code><code>/events/mappings</code><code>/events/normalize</code><code>/events/outbox</code></div>
+          <div class="api-card reveal"><h3>Detection</h3><code>/detection-rules</code><code>/detection-rules/{id}/evaluate</code><code>/sigma/import</code></div>
+          <div class="api-card reveal"><h3>SentinelForge</h3><code>/sentinelforge/evaluate</code><code>/sentinelforge/rules</code><code>/sentinelforge/evaluation</code><code>/sentinelforge/sync</code></div>
+          <div class="api-card reveal"><h3>Correlation</h3><code>/correlation/rules</code><code>/correlation/evaluate</code><code>/correlation/results</code></div>
+          <div class="api-card reveal"><h3>Adversary &amp; Connectors</h3><code>/adversary/tests</code><code>/adversary/simulate</code><code>/connectors</code><code>/connectors/splunk/ingest</code></div>
+          <div class="api-card reveal"><h3>Alerts &amp; Incidents</h3><code>/alerts</code><code>/alerts/{id}</code><code>/incidents</code></div>
+          <div class="api-card reveal"><h3>Playbooks &amp; Response</h3><code>/playbooks</code><code>/response-actions</code></div>
+          <div class="api-card reveal"><h3>TI, AI &amp; Analytics</h3><code>/threat-indicators</code><code>/ai-suggestions</code><code>/analytics/metrics</code><code>/analytics/alerts/summary</code></div>
+          <div class="api-card reveal"><h3>System</h3><code>/health</code><code>/health/live</code><code>/health/ready</code></div>
+        </div>
+        <p class="section-more"><a class="text-link" href="docs.html">See quickstart, config and endpoint reference →</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" width="22" height="22"><rect width="32" height="32" rx="7" fill="#0f1a24"/><path d="M8 9h16v3.4H18V24h-4V12.4H8z" fill="#4de3c1"/></svg></span>
+        <span>TacticFoundry</span>
+      </div>
+      <p class="footer-note">Apache-2.0 licensed. SentinelForge detection engine ported under MIT with attribution.</p>
+      <div class="footer-links">
+        <a href="index.html">Home</a>
+        <a href="security.html">Security</a>
+        <a href="docs.html">Docs</a>
+        <a href="https://github.com/SadashivPole/TacticFoundry" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

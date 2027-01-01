@@ -34,7 +34,7 @@ python3 -m pytest
 
 ## Local test results (M3.2.2)
 
-### Unit tests (no database required) — 33 passed
+### Unit tests (no database required) — 30 passed
 
 | File | Tests | Status |
 |------|-------|--------|
@@ -42,8 +42,7 @@ python3 -m pytest
 | tests/unit/test_auth_hashing.py | 4 | passed |
 | tests/unit/test_rbac.py | 5 | passed |
 | tests/unit/test_m32_security.py | 19 | passed |
-| tests/unit/test_health.py | 4 | passed |
-| **Total** | **34** | **passed** |
+| **Total** | **30** | **passed** |
 
 ### M19 Coverage — Health endpoint tests
 
@@ -85,13 +84,10 @@ TacticFoundry distinguishes honestly between:
 
 These statuses are never interchangeable.
 
-## Test counts by category (M3.2.2)
+## CI totals per Python version
 
 | Category | Count |
 |----------|-------|
-| Unit tests | 30 |
-| PostgreSQL integration tests | 64 (CI-verified against real PostgreSQL) |
-| API security tests | Included in integration (CSRF, RBAC, rate limiting) |
-| Migration tests | Runs on CI (alembic upgrade head before tests) |
-| Concurrency tests | 13 (ThreadPoolExecutor, independent DB sessions per worker) |
-| **Total** | **94** |
+| Unit tests | 381 |
+| Integration tests | 177 |
+| **Total** | **558** |

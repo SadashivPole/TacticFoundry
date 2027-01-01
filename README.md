@@ -117,6 +117,16 @@ TacticFoundry/
 git clone https://github.com/SadashivPole/TacticFoundry.git
 cd TacticFoundry
 
+# Copy environment template (Windows: Copy-Item .env.example .env)
+cp .env.example .env
+
+# Replace all placeholder secrets in .env with real values before starting:
+# - POSTGRES_PASSWORD must match the password in DATABASE_URL
+# - DATABASE_URL hostname is 'postgres' when running inside Docker Compose
+#   (Docker Compose service name resolves the container)
+#   Use 'localhost' when running Python outside Docker.
+#   Example: DATABASE_URL=postgresql+psycopg2://tacticfoundry:password@localhost:5432/tacticfoundry
+
 # Start PostgreSQL and the application
 docker compose up -d
 

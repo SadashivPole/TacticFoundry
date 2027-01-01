@@ -445,7 +445,9 @@ Post-merge verification:
 
 CI results:
 - PR #9 / M19 CI: https://github.com/SadashivPole/TacticFoundry/actions/runs/53114616765 — SUCCESS (all 4 Python versions)
-- PR #9 Merge CI (run #188): https://github.com/SadashivPole/TacticFoundry/actions/runs/53115726193 — 4 jobs completed; all 4 jobs exited with code 1 due to Node.js 20 deprecation on GitHub Actions runners (actions/checkout@v4, actions/setup-python@v5 targeting Node.js 20 but running on Node.js 24), not due to test failures
+- PR #9 Merge CI (run #188): https://github.com/SadashivPole/TacticFoundry/actions/runs/53115726193 — 4 jobs completed; all 4 jobs exited with code 1 due to flaky C2 beacon test (datetime minute overflow at hour boundary), not due to Node.js 20 deprecation (Node.js 20 deprecation was a warning, not the cause)
+- PR #10 CI: https://github.com/SadashivPole/TacticFoundry/actions/runs/53121359167 — SUCCESS (all 4 Python versions); fixed C2 beacon test timestamp arithmetic
 
 M19 marked COMPLETE after runtime verification.
-Next milestone: M20 — End-to-end testing and production deployment preparation.
+PR #10 — Fix flaky C2 beacon test due to hour boundary — Open, pending independent review.
+Next milestone: M20 — End-to-end testing and production deployment preparation (after PR #10 merge).

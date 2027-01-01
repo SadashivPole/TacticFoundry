@@ -70,6 +70,7 @@ M19 — Security hardening and reliability — In progress
 ## Next task
 M19 — Security hardening and reliability — COMPLETE — Merged into main via PR #9 on January 1, 2027.
 M20 — End-to-end testing and production deployment preparation — Current milestone.
+PR #10 — Fix flaky C2 beacon test due to hour boundary — Open, pending review.
 
 ## Git commits
 - M2: `0375ad7d4f2d3b0d9eba6ed8ddb2f46be074ecfa` (main)
@@ -89,12 +90,13 @@ M20 — End-to-end testing and production deployment preparation — Current mil
 - M3.2.2 CI: https://github.com/SadashivPole/TacticFoundry/actions/runs/51509392997 — SUCCESS (all 4 Python versions: 3.11, 3.12, 3.13, 3.14)
 - M4 CI: https://github.com/SadashivPole/TacticFoundry/actions/runs/51921847102 — SUCCESS (all 4 Python versions: 3.11, 3.12, 3.13, 3.14)
 - PR #9 / M19 CI: https://github.com/SadashivPole/TacticFoundry/actions/runs/53114616765 — SUCCESS (all 4 Python versions: 3.11, 3.12, 3.13, 3.14)
-- PR #9 Merge CI (run #188): https://github.com/SadashivPole/TacticFoundry/actions/runs/53115726193 — 4 jobs completed; all 4 jobs exited with code 1 due to Node.js 20 deprecation on GitHub Actions runners (actions/checkout@v4, actions/setup-python@v5 targeting Node.js 20 but running on Node.js 24), not due to test failures
+- PR #9 Merge CI (run #188): https://github.com/SadashivPole/TacticFoundry/actions/runs/53115726193 — 4 jobs completed; all 4 jobs exited with code 1 due to flaky C2 beacon test (datetime minute overflow at hour boundary), not due to Node.js 20 deprecation (Node.js 20 deprecation was a warning, not the cause)
+- PR #10 CI: https://github.com/SadashivPole/TacticFoundry/actions/runs/53121359167 — SUCCESS (all 4 Python versions: 3.11, 3.12, 3.13, 3.14); fixed C2 beacon test timestamp arithmetic
 
 ## Test results
-- Unit: 381 passed (tests/unit/)
+- Unit: 382 passed (tests/unit/)
 - Integration: 177 passed against real PostgreSQL on CI (tests/integration/)
-- Total: 558 tests passing per Python version
+- Total: 559 tests passing per Python version
 
 ## Security issues corrected (M3.2.2)
 1. CSRF authentication-source confusion — cookie vs Bearer decision was inconsistent → authoritative decision, ambiguous credentials rejected

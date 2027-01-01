@@ -13,20 +13,19 @@
           }
         });
       },
-      { threshold: 0.12, rootMargin: "0px 0px -40px 0px" }
+      { threshold: 0.1, rootMargin: "0px 0px -30px 0px" }
     );
     reveals.forEach(function (el) { io.observe(el); });
   } else {
     reveals.forEach(function (el) { el.classList.add("visible"); });
   }
 
-  var copyBtn = document.querySelector(".copy-btn");
-  if (copyBtn) {
-    copyBtn.addEventListener("click", function () {
-      var targetId = copyBtn.getAttribute("data-copy-target");
+  document.querySelectorAll(".copy-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var targetId = btn.getAttribute("data-copy-target");
       var template = document.getElementById(targetId);
       var text = template ? template.innerHTML : "";
-      var label = copyBtn.querySelector(".copy-label");
+      var label = btn.querySelector(".copy-label");
 
       function done(ok) {
         if (!label) return;
@@ -50,13 +49,28 @@
         document.body.removeChild(area);
       }
     });
+  });
+
+  var navToggle = document.getElementById("navToggle");
+  var nav = document.querySelector(".nav");
+  if (navToggle && nav) {
+    navToggle.addEventListener("click", function () {
+      var open = nav.classList.toggle("open");
+      navToggle.classList.toggle("is-open", open);
+      navToggle.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    nav.querySelectorAll("a").forEach(function (link) {
+      link.addEventListener("click", function () {
+        nav.classList.remove("open");
+        navToggle.classList.remove("is-open");
+      });
+    });
   }
 
-  var navLinks = Array.prototype.slice.call(document.querySelectorAll(".nav a"));
+  var navLinks = Array.prototype.slice.call(document.querySelectorAll(".nav a[href^='#']"));
   var sections = navLinks
     .map(function (link) {
-      var id = link.getAttribute("href");
-      return id && id.charAt(0) === "#" ? document.querySelector(id) : null;
+      return document.querySelector(link.getAttribute("href"));
     })
     .filter(Boolean);
 
@@ -66,8 +80,7 @@
         entries.forEach(function (entry) {
           if (entry.isIntersecting) {
             navLinks.forEach(function (link) {
-              var active = link.getAttribute("href") === "#" + entry.target.id;
-              link.classList.toggle("active", active);
+              link.classList.toggle("active", link.getAttribute("href") === "#" + entry.target.id);
             });
           }
         });

@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Security — TacticFoundry</title>
+  <meta name="description" content="TacticFoundry security architecture: authentication, session tokens, CSRF, rate limiting, RBAC, audit logging and the M19 hardening baseline." />
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b1119'/%3E%3Cpath d='M8 9h16v3H18v11h-4V12H8z' fill='%234de3c1'/%3E%3C/svg%3E" />
+</head>
+<body>
+  <div class="backdrop" aria-hidden="true"></div>
+
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="index.html" aria-label="TacticFoundry home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="26" height="26"><rect width="32" height="32" rx="7" fill="#0f1a24"/><path d="M8 9h16v3.4H18V24h-4V12.4H8z" fill="#4de3c1"/></svg>
+        </span>
+        <span class="brand-name">TacticFoundry</span>
+      </a>
+      <nav class="nav" aria-label="Primary">
+        <a href="platform.html">Platform</a>
+        <a href="security.html" class="active">Security</a>
+        <a href="docs.html">Docs</a>
+        <a href="index.html#roadmap">Roadmap</a>
+      </nav>
+      <div class="header-actions">
+        <a class="btn btn-ghost btn-small" href="https://github.com/SadashivPole/TacticFoundry" target="_blank" rel="noopener">GitHub</a>
+        <button class="nav-toggle" id="navToggle" type="button" aria-label="Toggle navigation" aria-expanded="false"><span></span><span></span><span></span></button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="subhero">
+      <div class="wrap">
+        <p class="eyebrow"><span class="pulse"></span> Security architecture</p>
+        <h1>Hardened first, <span class="grad">featured second</span>.</h1>
+        <p class="lead">The authentication, authorization and session layers were deliberately hardened before feature work began. Authorization is enforced on the backend, deny-by-default, and every sensitive action is audited.</p>
+        <div class="subhero-stats">
+          <div><strong>9</strong><span>SOC roles</span></div>
+          <div><strong>0</strong><span>auto-block actions</span></div>
+          <div><strong>3</strong><span>health probes</span></div>
+          <div><strong>4</strong><span>Python versions in CI</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap">
+        <div class="sec-grid">
+          <article class="sec-card reveal">
+            <div class="sec-icon">01</div>
+            <h3>Authentication</h3>
+            <ul class="tick-list">
+              <li>Passwords hashed with Argon2id (never stored plaintext)</li>
+              <li>Composite selector:secret session tokens</li>
+              <li>Only selector and HMAC-SHA256 digest persisted</li>
+              <li>Server-side revocable sessions with TTL</li>
+              <li>Generic failure messages — no user enumeration</li>
+              <li>Cookie + Bearer supported; ambiguous credentials rejected (401)</li>
+            </ul>
+          </article>
+
+          <article class="sec-card reveal">
+            <div class="sec-icon">02</div>
+            <h3>CSRF protection</h3>
+            <ul class="tick-list">
+              <li>Synchronizer-token pattern, per session, HMAC digest stored</li>
+              <li>Required in <code>X-CSRF-Token</code> for unsafe cookie-auth methods</li>
+              <li>Bearer-token authentication exempt</li>
+              <li>Origin validated against trusted origins; Referer fallback</li>
+              <li>Missing Origin and Referer → 403</li>
+              <li>Atomic, concurrency-safe token rotation</li>
+            </ul>
+          </article>
+
+          <article class="sec-card reveal">
+            <div class="sec-icon">03</div>
+            <h3>Rate limiting</h3>
+            <ul class="tick-list">
+              <li>Separate buckets per source IP, per account and combined</li>
+              <li>Bucket identifiers keyed-hashed with a dedicated secret</li>
+              <li>Atomic PostgreSQL upserts across workers</li>
+              <li>Consistent lock order prevents deadlocks</li>
+              <li>HTTP 429 with <code>Retry-After</code>; lockout is time-bounded</li>
+              <li>Does not trust <code>X-Forwarded-For</code></li>
+            </ul>
+          </article>
+
+          <article class="sec-card reveal">
+            <div class="sec-icon">04</div>
+            <h3>Authorization (RBAC)</h3>
+            <ul class="tick-list">
+              <li>Permissions resolved from database associations at runtime</li>
+              <li>Granular <code>&lt;resource&gt;:&lt;action&gt;</code> permissions, deny by default</li>
+              <li>Organization membership enforced on every authenticated request</li>
+              <li>Self-escalation to platform admin prevented</li>
+              <li>Role-grant policy enforced in the same transaction as assignment</li>
+              <li>System-role permission reconciliation</li>
+            </ul>
+          </article>
+
+          <article class="sec-card reveal">
+            <div class="sec-icon">05</div>
+            <h3>Audit logging</h3>
+            <ul class="tick-list">
+              <li>Authentication attempts, successes and failures</li>
+              <li>Authorization events and role assignments</li>
+              <li>Detection changes and response actions</li>
+              <li>Structured audit events with actor, action, target, outcome</li>
+              <li>Never logs credentials or secrets</li>
+            </ul>
+          </article>
+
+          <article class="sec-card reveal">
+            <div class="sec-icon">06</div>
+            <h3>Deployment hardening</h3>
+            <ul class="tick-list">
+              <li>Production settings validated at startup — insecure defaults rejected</li>
+              <li>Secrets externalized via environment variables, never committed</li>
+              <li>Multi-stage Docker build with a non-root runtime</li>
+              <li>Explicit CORS origins, no wildcards</li>
+              <li>Secure, HttpOnly, SameSite cookies in production</li>
+              <li>Restart resilience for the PostgreSQL service</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="kicker">Roles</p>
+          <h2>Nine built-in roles, least privilege</h2>
+          <p class="section-sub">Permission checks are resolved per organization; platform admin is the only role with all permissions.</p>
+        </div>
+        <div class="roles-grid">
+          <div class="role-card reveal"><h3>Platform administrator</h3><p>All permissions. Only this role can grant platform_admin or security_admin.</p></div>
+          <div class="role-card reveal"><h3>Security administrator</h3><p>User, role, detection, SIEM, incident, playbook, response and audit management.</p></div>
+          <div class="role-card reveal"><h3>Detection engineer</h3><p>Detection rule authoring, approval and SIEM read access.</p></div>
+          <div class="role-card reveal"><h3>SOC L1 analyst</h3><p>Alert triage and incident creation.</p></div>
+          <div class="role-card reveal"><h3>SOC L2 analyst</h3><p>Triage plus incident update, assignment and playbook execution.</p></div>
+          <div class="role-card reveal"><h3>SOC L3 analyst</h3><p>Incident escalation and closure, playbook authoring, response approval.</p></div>
+          <div class="role-card reveal"><h3>Threat hunter</h3><p>Detection read, threat intel and incident creation.</p></div>
+          <div class="role-card reveal"><h3>Incident responder</h3><p>Incident lifecycle, playbook execution and response approval.</p></div>
+          <div class="role-card reveal"><h3>Read-only auditor</h3><p>Read access across alerts, incidents, playbooks, TI, audit, detection and users.</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="wrap">
+        <div class="section-head">
+          <p class="kicker">M19 hardening baseline</p>
+          <h2>Reliability and operations</h2>
+        </div>
+        <div class="hardening-grid">
+          <article class="card reveal">
+            <h3>Health probes</h3>
+            <div class="endpoint-list">
+              <code>GET /health/live</code>
+              <code>GET /health/ready</code>
+              <code>GET /health</code>
+            </div>
+            <p>Liveness confirms the process is up; readiness verifies database connectivity via <code>SELECT 1</code>. The compatibility endpoint reflects readiness.</p>
+          </article>
+          <article class="card reveal">
+            <h3>Secret externalization</h3>
+            <p>Session keys, CSRF key, rate-limit key and the database URL are supplied through environment substitutions in <code>docker-compose.yml</code>; <code>.env</code> stays git-ignored and credentials were rotated after removal.</p>
+          </article>
+          <article class="card reveal">
+            <h3>Container hardening</h3>
+            <p>Multi-stage Dockerfile, non-root runtime user, and a container <code>HEALTHCHECK</code> wired to <code>/health/ready</code>. PostgreSQL runs with restart resilience.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="cta-band">
+      <div class="wrap cta-inner">
+        <div>
+          <h2>Found a vulnerability?</h2>
+          <p>Please disclose responsibly — see the repository's security policy for supported versions and reporting guidance.</p>
+        </div>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/SadashivPole/TacticFoundry/blob/main/SECURITY.md" target="_blank" rel="noopener">Security policy</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" width="22" height="22"><rect width="32" height="32" rx="7" fill="#0f1a24"/><path d="M8 9h16v3.4H18V24h-4V12.4H8z" fill="#4de3c1"/></svg></span>
+        <span>TacticFoundry</span>
+      </div>
+      <p class="footer-note">Apache-2.0 licensed. Security policy and disclosure guidance live in SECURITY.md.</p>
+      <div class="footer-links">
+        <a href="index.html">Home</a>
+        <a href="platform.html">Platform</a>
+        <a href="docs.html">Docs</a>
+        <a href="https://github.com/SadashivPole/TacticFoundry" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
